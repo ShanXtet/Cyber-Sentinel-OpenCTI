@@ -1,0 +1,77 @@
+# SOC overlay: Grafana dashboard + soc-actions (threat view / approval-gated actions).
+# Use together with the stack file that is actually running on the server:
+#   docker compose -f docker-compose.opensearch.yml -f docker-compose.soc.yml --profile soc up -d --no-deps grafana soc-actions
+# Or set COMPOSE_FILE in .env so plain "docker compose" commands pick both files automatically.
+
+services:
+  grafana:
+    image: grafana/grafana-oss:${GRAFANA_TAG:-11.3.0}
+    profiles: ["soc"]
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3004}:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_INSTALL_PLUGINS=grafana-opensearch-datasource
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/soc-overview.json
+      - GRAFANA_ELASTIC_API_KEY=${GRAFANA_ELASTIC_API_KEY}
+      - GRAFANA_WAZUH_USER=${GRAFANA_WAZUH_USER}
+      - GRAFANA_WAZUH_PASSWORD=${GRAFANA_WAZUH_PASSWORD}
+      - GRAFANA_OPENCTI_URL=${GRAFANA_OPENCTI_URL:-http://192.168.11.56:9080}
+      - GRAFANA_KIBANA_URL=${GRAFANA_KIBANA_URL:-http://192.168.11.227:5601}
+      - GRAFANA_ELASTIC_URL=${GRAFANA_ELASTIC_URL:-http://192.168.11.227:9200}
+      - GRAFANA_WAZUH_URL=${GRAFANA_WAZUH_URL:-https://192.168.100.6:9200}
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    logging:
+      options:
+        max-size: 50m
+        max-file: "3"
+
+  soc-actions:
+    build: ./soc-actions
+    profiles: ["soc"]
+    restart: unless-stopped
+    ports:
+      - "${SOC_ACTIONS_PORT:-8088}:8088"
+    environment:
+      - SOC_ACTIONS_DRY_RUN=${SOC_ACTIONS_DRY_RUN:-true}
+      - SOC_ACTIONS_USER=${SOC_ACTIONS_USER:-soc}
+      - SOC_ACTIONS_PASSWORD=${SOC_ACTIONS_PASSWORD}
+      - SOC_ACTIONS_DB=/data/audit.db
+      - SOC_ALLOW_PRIVATE_BLOCK=${SOC_ALLOW_PRIVATE_BLOCK:-false}
+      - GRAFANA_ELASTIC_URL=${GRAFANA_ELASTIC_URL:-http://192.168.11.227:9200}
+      - GRAFANA_ELASTIC_API_KEY=${GRAFANA_ELASTIC_API_KEY}
+      - GRAFANA_WAZUH_URL=${GRAFANA_WAZUH_URL:-https://192.168.100.6:9200}
+      - GRAFANA_WAZUH_USER=${GRAFANA_WAZUH_USER}
+      - GRAFANA_WAZUH_PASSWORD=${GRAFANA_WAZUH_PASSWORD}
+      - WAZUH_OPENSEARCH_VERIFY_TLS=${WAZUH_OPENSEARCH_VERIFY_TLS:-false}
+      - SOC_OPENCTI_URL=http://opencti:8080
+      - OPENCTI_ADMIN_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - FORTIGATE_URL=${FORTIGATE_URL:-}
+      - FORTIGATE_API_TOKEN=${FORTIGATE_API_TOKEN:-}
+      - FORTIGATE_VDOM=${FORTIGATE_VDOM:-root}
+      - FORTIGATE_BLOCK_ADDRGRP=${FORTIGATE_BLOCK_ADDRGRP:-}
+      - FORTIGATE_VERIFY_TLS=${FORTIGATE_VERIFY_TLS:-false}
+      - WAZUH_API_URL=${WAZUH_API_URL:-}
+      - WAZUH_API_USER=${WAZUH_API_USER:-}
+      - WAZUH_API_PASSWORD=${WAZUH_API_PASSWORD:-}
+      - WAZUH_API_VERIFY_TLS=${WAZUH_API_VERIFY_TLS:-false}
+      - WAZUH_AR_COMMAND=${WAZUH_AR_COMMAND:-firewall-drop}
+    volumes:
+      - socactionsdata:/data
+    logging:
+      options:
+        max-size: 50m
+        max-file: "3"
+
+volumes:
+  grafanadata:
+  socactionsdata:

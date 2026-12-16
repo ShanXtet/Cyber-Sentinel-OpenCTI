@@ -16,7 +16,39 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env"
-API = os.environ.get("OPENCTI_URL", "http://localhost:8080") + "/graphql"
+
+
+def _env_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not ENV_PATH.exists():
+        return out
+    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+        if not line or line.lstrip().startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def resolve_api() -> str:
+    """Host runs use :9080; in-container use opencti:8080 via OPENCTI_URL."""
+    if os.environ.get("OPENCTI_URL"):
+        base = os.environ["OPENCTI_URL"].rstrip("/")
+        return f"{base}/graphql"
+    env = _env_map()
+    for key in ("OPENCTI_PUBLIC_URL", "OPENCTI_URL"):
+        if env.get(key):
+            return env[key].rstrip("/") + "/graphql"
+    scheme = env.get("OPENCTI_EXTERNAL_SCHEME", "http")
+    host = env.get("OPENCTI_HOST", "127.0.0.1")
+    # From the VM itself, prefer loopback over LAN bind address
+    if host not in ("127.0.0.1", "localhost"):
+        host = "127.0.0.1"
+    port = env.get("OPENCTI_PORT", "9080")
+    return f"{scheme}://{host}:{port}/graphql"
+
+
+API = resolve_api()
 
 # Temporary passwords — change on first login in Settings > Security > Users
 TEAM_USERS = [
@@ -115,12 +147,13 @@ RSS_FEEDS = [
 
 
 def load_token() -> str:
-    if not ENV_PATH.exists():
+    env = _env_map()
+    if not env:
         sys.exit(f"Missing {ENV_PATH}")
-    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
-        if line.startswith("OPENCTI_ADMIN_TOKEN="):
-            return line.split("=", 1)[1].strip()
-    sys.exit("OPENCTI_ADMIN_TOKEN not found in .env")
+    token = env.get("OPENCTI_ADMIN_TOKEN", "").strip()
+    if not token:
+        sys.exit("OPENCTI_ADMIN_TOKEN not found in .env")
+    return token
 
 
 def gql(token: str, query: str, variables: dict | None = None) -> dict:
@@ -135,10 +168,19 @@ def gql(token: str, query: str, variables: dict | None = None) -> dict:
     )
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
-            payload = json.load(resp)
+            raw = resp.read().decode(errors="replace")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")
-        sys.exit(f"HTTP {exc.code}: {detail}")
+        sys.exit(f"HTTP {exc.code} from {API}: {detail[:500]}")
+    except urllib.error.URLError as exc:
+        sys.exit(f"Cannot reach {API}: {exc}")
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        sys.exit(
+            f"Non-JSON from {API} (first 200 chars): {raw[:200]!r}\n"
+            "Hint: set OPENCTI_URL=http://127.0.0.1:9080 when running on the host."
+        )
     if payload.get("errors"):
         raise RuntimeError(json.dumps(payload["errors"], indent=2))
     return payload["data"]
@@ -306,6 +348,7 @@ def ensure_rss(token: str) -> None:
 
 def main() -> None:
     token = load_token()
+    print(f"API {API}")
     about = gql(token, "{ about { version } me { name user_email } }")
     print(
         f"Connected to OpenCTI {about['about']['version']} "

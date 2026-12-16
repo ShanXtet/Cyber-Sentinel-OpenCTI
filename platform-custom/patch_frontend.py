@@ -15,9 +15,14 @@ ASSETS = Path(sys.argv[1] if len(sys.argv) > 1 else "/opt/opencti/public/assets"
 PUBLIC = ASSETS.parent
 INDEX_HTML = PUBLIC / "index.html"
 
-# Hide empty ProductSwitcher chevron so wordmark uses full rail width
+# Hide empty ProductSwitcher chevron + Cyber Sentinel chrome accents
 NAV_CSS = """
 <style id="cyber-sentinel-nav">
+:root {
+  --cs-cyan: #00d4ff;
+  --cs-cyan-dim: rgba(0, 212, 255, 0.14);
+  --cs-edge: rgba(0, 212, 255, 0.28);
+}
 /* Hide empty ProductSwitcher chevron (options=[]). Do NOT target submenu toggles. */
 nav.app-navbar a[aria-label="logo"] ~ button,
 nav.app-navbar [aria-label="logo"] ~ button,
@@ -33,8 +38,54 @@ nav.app-navbar a[aria-label="logo"] img {
   object-fit: contain !important;
   object-position: left center !important;
 }
+/* Sidebar depth + cyan rail edge (matches griffin crest) */
+nav.app-navbar {
+  border-right: 1px solid var(--cs-edge) !important;
+  box-shadow: inset -12px 0 32px -24px var(--cs-cyan) !important;
+}
+/* Active / hover nav cues */
+nav.app-navbar a:hover,
+nav.app-navbar [role="button"]:hover {
+  background-color: var(--cs-cyan-dim) !important;
+}
+/* Login / shell atmosphere */
+body {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(0, 212, 255, 0.10), transparent 55%),
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(61, 126, 166, 0.12), transparent 50%) !important;
+  background-attachment: fixed !important;
+}
 </style>
 """
+
+# Enterprise-Edition-only pages (docs: Playbooks, PIR, File indexing, Fintel/Email
+# templates, Dissemination lists, Audit logs). Hidden from menus by href so the
+# rule survives minifier renames. Pages stay license-locked on the backend.
+EE_HIDE_ROUTE_TOKENS = [
+    "/dashboard/pirs",
+    "/processing/automation",  # Playbooks
+    "file_indexing",
+    "fintel",
+    "email_template",
+    "dissemination",
+    "/audit",
+]
+
+
+def build_ee_hide_css() -> str:
+    selectors = []
+    for token in EE_HIDE_ROUTE_TOKENS:
+        selectors.append(f'a[href^="/dashboard"][href*="{token}"]')
+        selectors.append(f'li:has(> a[href^="/dashboard"][href*="{token}"])')
+        selectors.append(f'[role="menuitem"]:has(> a[href*="{token}"])')
+    return (
+        "\n/* Enterprise-only pages hidden (Community edition) */\n"
+        + ",\n".join(selectors)
+        + " {\n  display: none !important;\n}\n"
+    )
+
+
+NAV_CSS = NAV_CSS.replace("</style>", build_ee_hide_css() + "</style>", 1)
 
 # Menu entry under Settings left nav
 MENU_ITEM = re.compile(
@@ -183,6 +234,46 @@ def patch_index_html() -> bool:
     return True
 
 
+# Strings that may remain in bundles after patching (informational review list).
+# The EE chip / Ask Ariane code is neutralised by regex (return null), so its
+# markers are intentionally not listed here to avoid false positives.
+EE_MARKERS = {
+    "pirs_route": "/dashboard/pirs",
+    "ee_upsell_message": "I would like to use a EE feature",
+}
+
+
+def report_remaining_ee(assets: Path) -> None:
+    hits: dict[str, list[str]] = {}
+    for path in sorted(assets.glob("*.js")):
+        if path.name.endswith(".map"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for name, marker in EE_MARKERS.items():
+            if marker in text:
+                hits.setdefault(name, []).append(path.name)
+    if not hits:
+        print("[ok] no EE markers remain in JS bundles")
+    else:
+        print("[info] EE markers still present (review list):")
+        for name, files in hits.items():
+            more = " ..." if len(files) > 5 else ""
+            print(f"     - {name}: {', '.join(files[:5])}{more}")
+
+    # Which hidden-route tokens actually exist in this OpenCTI build?
+    counts = {t: 0 for t in EE_HIDE_ROUTE_TOKENS}
+    for path in assets.glob("*.js"):
+        if path.name.endswith(".map"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for token in counts:
+            if token in text:
+                counts[token] += 1
+    print("[info] EE route tokens hidden via CSS (bundle files containing token):")
+    for token, n in counts.items():
+        print(f"     - {token}: {n}")
+
+
 def main() -> None:
     if not ASSETS.is_dir():
         raise SystemExit(f"Assets dir not found: {ASSETS}")
@@ -211,6 +302,7 @@ def main() -> None:
         print("       Re-check bundles after upgrading opencti/platform.")
         sys.exit(2)
 
+    report_remaining_ee(ASSETS)
     print(f"\nPatched {total_files} file(s).")
 
 

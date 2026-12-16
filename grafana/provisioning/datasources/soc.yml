@@ -1,0 +1,48 @@
+apiVersion: 1
+
+# Data sources for the SOC dashboard. Secrets come from .env via Grafana's ${VAR} interpolation.
+datasources:
+  - name: Elastic FortiGate
+    uid: elastic-fortigate
+    type: elasticsearch
+    access: proxy
+    url: ${GRAFANA_ELASTIC_URL}
+    isDefault: true
+    jsonData:
+      index: "filebeat-*"
+      timeField: "@timestamp"
+      esVersion: "8.0.0"
+      maxConcurrentShardRequests: 5
+      httpHeaderName1: "Authorization"
+    secureJsonData:
+      httpHeaderValue1: "ApiKey ${GRAFANA_ELASTIC_API_KEY}"
+
+  - name: Elastic OpenCTI TI
+    uid: elastic-ti
+    type: elasticsearch
+    access: proxy
+    url: ${GRAFANA_ELASTIC_URL}
+    jsonData:
+      index: "logs-ti_*"
+      timeField: "@timestamp"
+      esVersion: "8.0.0"
+      maxConcurrentShardRequests: 5
+      httpHeaderName1: "Authorization"
+    secureJsonData:
+      httpHeaderValue1: "ApiKey ${GRAFANA_ELASTIC_API_KEY}"
+
+  - name: Wazuh OpenSearch
+    uid: wazuh-opensearch
+    type: grafana-opensearch-datasource
+    access: proxy
+    url: ${GRAFANA_WAZUH_URL}
+    basicAuth: true
+    basicAuthUser: ${GRAFANA_WAZUH_USER}
+    jsonData:
+      database: "wazuh-alerts-*"
+      flavor: "opensearch"
+      version: "2.11.0"
+      timeField: "timestamp"
+      tlsSkipVerify: true
+    secureJsonData:
+      basicAuthPassword: ${GRAFANA_WAZUH_PASSWORD}

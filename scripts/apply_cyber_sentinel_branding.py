@@ -59,7 +59,16 @@ def gql(
     for attempt in range(1, retries + 1):
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
-                payload = json.load(resp)
+                raw = resp.read()
+            try:
+                payload = json.loads(raw.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError as exc:
+                preview = raw[:200].decode("utf-8", errors="replace").replace("\n", " ")
+                raise json.JSONDecodeError(
+                    f"{exc.msg}; body[:200]={preview!r}",
+                    exc.doc,
+                    exc.pos,
+                ) from exc
             if payload.get("errors"):
                 raise RuntimeError(json.dumps(payload["errors"], indent=2)[:4000])
             return payload["data"]
@@ -177,7 +186,7 @@ def compose_logo_with_title(source: Path) -> tuple[Path, Path, Path]:
     ico_frames = [icon_only.resize(s, Image.Resampling.LANCZOS) for s in sizes]
     ico_frames[0].save(ico_path, format="ICO", sizes=sizes, append_images=ico_frames[1:])
 
-    # --- Expanded: crest + "Cyber Sentinel" (theme cream / amber) ---
+    # --- Expanded: crest + "Cyber Sentinel" (electric cyan wordmark) ---
     out_h = 208
     crest_h = out_h - 16
     cw, ch = crest.size
@@ -199,14 +208,15 @@ def compose_logo_with_title(source: Path) -> tuple[Path, Path, Path]:
 
     tx = pad_x + crest_sm.width + gap
     ty = (out_h - th) // 2 - 4
+    # Soft cyan halo (matches crest circuit glow) — keep subtle, not neon-bloom
     glow = Image.new("RGBA", (canvas_w, out_h), (0, 0, 0, 0))
     glow_draw = ImageDraw.Draw(glow)
     for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
-        glow_draw.text((tx + dx, ty + dy), text, font=font, fill=(232, 163, 23, 90))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=1.2))
+        glow_draw.text((tx + dx, ty + dy), text, font=font, fill=(0, 212, 255, 70))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=1.4))
     canvas = Image.alpha_composite(canvas, glow)
     draw = ImageDraw.Draw(canvas)
-    draw.text((tx, ty), text, font=font, fill=(243, 235, 225, 255))
+    draw.text((tx, ty), text, font=font, fill=(232, 241, 248, 255))
 
     full_path = BRAND_DIR / "cyber-sentinel.png"
     canvas.save(full_path, format="PNG")
@@ -243,22 +253,30 @@ def main() -> None:
     token = env.get("OPENCTI_ADMIN_TOKEN")
     if not token:
         sys.exit("OPENCTI_ADMIN_TOKEN missing in .env")
-    public = (env.get("OPENCTI_PUBLIC_URL") or "http://localhost:8080").rstrip("/")
+    public = (
+        env.get("OPENCTI_PUBLIC_URL")
+        or f"{env.get('OPENCTI_EXTERNAL_SCHEME', 'http')}://{env.get('OPENCTI_HOST', '127.0.0.1')}:{env.get('OPENCTI_PORT', '8080')}"
+    ).rstrip("/")
+    # Prefer loopback on the OpenCTI host so LAN firewall / wrong HOST cannot block GraphQL
+    if env.get("OPENCTI_BRANDING_USE_LOCALHOST", "true").lower() in {"1", "true", "yes", "on"}:
+        port = env.get("OPENCTI_PORT", "8080")
+        public = f"http://127.0.0.1:{port}"
     api = f"{public}/graphql"
+    print(f"[info] GraphQL endpoint: {api}")
 
     favicon_uri, logo_full_uri, logo_icon_uri = prepare_assets()
 
-    # Distinct from Filigran Dark/Light (cyan #42caff / teal #00f0bc / navy #070d18).
-    # Gunmetal + amber copper — home widgets inherit primary/paper/accent tokens.
+    # Match branding griffin crest: deep navy + electric cyan (not Filigran teal/cyan defaults).
+    # Home widgets inherit primary/paper/accent tokens.
     theme_input = {
         "name": THEME_NAME,
-        "theme_background": "#14110e",
-        "theme_paper": "#1f1a16",
-        "theme_nav": "#0e0c0a",
-        "theme_primary": "#e8a317",
-        "theme_secondary": "#5c8a6e",
-        "theme_accent": "#c45c26",
-        "theme_text_color": "#f3ebe1",
+        "theme_background": "#070b12",
+        "theme_paper": "#0f1623",
+        "theme_nav": "#05080f",
+        "theme_primary": "#00d4ff",
+        "theme_secondary": "#3d7ea6",
+        "theme_accent": "#5eead4",
+        "theme_text_color": "#e8f1f8",
         "theme_logo": logo_full_uri,
         "theme_logo_collapsed": logo_icon_uri,
         "theme_logo_login": logo_full_uri,

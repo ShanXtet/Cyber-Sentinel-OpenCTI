@@ -1,0 +1,271 @@
+{
+  "uid": "cyber-sentinel-soc",
+  "title": "Cyber Sentinel - SOC Overview",
+  "tags": ["soc", "fortigate", "opencti", "wazuh"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "FortiGate allowed sessions",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+          "query": "(event.action:accept OR fortinet.firewall.action:accept)",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "date_histogram", "field": "@timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }],
+          "timeField": "@timestamp"
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "auto" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "FortiGate denied sessions",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+          "query": "(event.action:deny OR event.action:block OR fortinet.firewall.action:deny OR fortinet.firewall.action:block)",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "date_histogram", "field": "@timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }],
+          "timeField": "@timestamp"
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "auto" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "OpenCTI IOCs ingested (selected time range)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-ti" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-ti" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "date_histogram", "field": "@timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }],
+          "timeField": "@timestamp"
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Wazuh high-severity alerts (level >= 10)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+          "query": "rule.level:>=10",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "date_histogram", "field": "timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }],
+          "timeField": "timestamp"
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "auto" }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "FortiGate allowed vs denied over time",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+      "targets": [
+        {
+          "refId": "A",
+          "alias": "allowed",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+          "query": "(event.action:accept OR fortinet.firewall.action:accept)",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "date_histogram", "field": "@timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }],
+          "timeField": "@timestamp"
+        },
+        {
+          "refId": "B",
+          "alias": "denied",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+          "query": "(event.action:deny OR event.action:block OR fortinet.firewall.action:deny OR fortinet.firewall.action:block)",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "date_histogram", "field": "@timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }],
+          "timeField": "@timestamp"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "OpenCTI TI indicators ingested over time",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-ti" },
+      "targets": [
+        {
+          "refId": "A",
+          "alias": "IOCs",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-ti" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "date_histogram", "field": "@timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }],
+          "timeField": "@timestamp"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Top destination IPs (click to open threat view)",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 12 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "destination.ip" },
+            "properties": [
+              { "id": "links", "value": [ { "title": "Open threat view", "url": "http://192.168.11.56:8088/threat/${__value.raw}", "targetBlank": true } ] }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "terms", "field": "destination.ip", "settings": { "size": "10", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }],
+          "timeField": "@timestamp"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Top source IPs",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 12 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "terms", "field": "source.ip", "settings": { "size": "10", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }],
+          "timeField": "@timestamp"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Top destination ports",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 12 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-fortigate" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "terms", "field": "destination.port", "settings": { "size": "10", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }],
+          "timeField": "@timestamp"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Top IOC values in TI feed",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "datasource": { "type": "elasticsearch", "uid": "elastic-ti" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "elasticsearch", "uid": "elastic-ti" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "terms", "field": "threat.indicator.ip", "settings": { "size": "20", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }],
+          "timeField": "@timestamp"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Wazuh top rules",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "terms", "field": "rule.description", "settings": { "size": "10", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }],
+          "timeField": "timestamp"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Wazuh alerts by agent",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 28 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "terms", "field": "agent.name", "settings": { "size": "10", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }],
+          "timeField": "timestamp"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Wazuh alerts by severity level",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 28 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-opensearch" },
+          "query": "*",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [{ "id": "2", "type": "terms", "field": "rule.level", "settings": { "size": "15", "order": "desc", "orderBy": "_term", "min_doc_count": "1" } }],
+          "timeField": "timestamp"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "text",
+      "title": "L1 pivot links",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 28 },
+      "options": {
+        "mode": "markdown",
+        "content": "### Pivot to other tools\n- [Kibana - Security alerts](http://192.168.11.227:5601/app/security/alerts)\n- [Kibana - Discover FortiGate](http://192.168.11.227:5601/app/discover)\n- [OpenCTI - Threats](http://192.168.11.56:9080/dashboard/threats)\n- [Wazuh dashboard](https://192.168.100.6)\n\nIf a destination IP is in the TI table, click it to search in OpenCTI."
+      }
+    }
+  ]
+}

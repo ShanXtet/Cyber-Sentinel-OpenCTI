@@ -413,6 +413,105 @@ def create_sighting(
     return node
 
 
+def _nested_get(obj: dict, *path: str) -> Any:
+    cur: Any = obj
+    for key in path:
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(key)
+    return cur
+
+
+def _first_str(*values: Any) -> str:
+    for v in values:
+        if v is None or v == "":
+            continue
+        if isinstance(v, list):
+            if not v:
+                continue
+            v = v[0]
+        return str(v)
+    return ""
+
+
+def kibana_alert_deep_link(kibana_url: str, alert_uuid: str) -> str:
+    """Prefer Security alert redirect by UUID; fall back to alerts app root."""
+    base = kibana_url.rstrip("/")
+    if not base:
+        return ""
+    if alert_uuid:
+        return f"{base}/app/security/alerts/redirect/{alert_uuid}"
+    return f"{base}/app/security/alerts"
+
+
+def build_l1_triage_description(src: dict, matched_ip: str, alert_uuid: str, seen: str) -> str:
+    """SOC L1 FortiGate triage block for OpenCTI Sighting description."""
+    source_ip = _first_str(_nested_get(src, "source", "ip"))
+    nat_ip = _first_str(_nested_get(src, "source", "nat", "ip"))
+    dest_ip = _first_str(_nested_get(src, "destination", "ip"), matched_ip)
+    dest_port = _first_str(_nested_get(src, "destination", "port"))
+    protocol = _first_str(
+        _nested_get(src, "network", "protocol"),
+        _nested_get(src, "network", "transport"),
+    )
+    transport = _first_str(_nested_get(src, "network", "transport"))
+    action = _first_str(
+        _nested_get(src, "event", "action"),
+        _nested_get(src, "fortinet", "firewall", "action"),
+    )
+    rule_name = _first_str(src.get("kibana.alert.rule.name"), "threat_match")
+    reason = _first_str(src.get("kibana.alert.reason"))
+    indicator_name = _first_str(
+        _nested_get(src, "threat", "indicator", "name"),
+        src.get("threat.indicator.name"),
+    )
+    indicator_ref = _first_str(
+        _nested_get(src, "threat", "indicator", "reference"),
+        src.get("threat.indicator.reference"),
+    )
+
+    from_line = source_ip or "(unknown)"
+    if nat_ip:
+        from_line = f"{from_line} (NAT {nat_ip})"
+
+    to_line = dest_ip or matched_ip
+    if dest_port:
+        to_line = f"{to_line}:{dest_port}"
+
+    proto_line = protocol or "(unknown)"
+    if transport and transport != protocol:
+        proto_line = f"{protocol}/{transport}" if protocol else transport
+
+    kibana_url = os.getenv("ELASTIC_SECURITY_KIBANA_URL", "").rstrip("/")
+    alert_link = kibana_alert_deep_link(kibana_url, str(alert_uuid))
+
+    lines = [
+        "## FortiGate traffic",
+        f"From:   {from_line}",
+        f"To:     {to_line}",
+        f"Proto:  {proto_line}",
+        f"Action: {action or '(unknown)'}",
+        f"Matched IOC: {matched_ip}",
+    ]
+    if indicator_name:
+        lines.append(f"IOC name: {indicator_name}")
+    lines.extend(
+        [
+            f"Rule: {rule_name}",
+            f"When: {seen}",
+            "## Links",
+        ]
+    )
+    if alert_link:
+        lines.append(f"Kibana: {alert_link}")
+    if indicator_ref:
+        lines.append(f"OpenCTI: {indicator_ref}")
+    lines.append(f"Alert UUID: {alert_uuid}")
+    if reason:
+        lines.extend(["## Elastic reason", reason])
+    return "\n".join(lines)
+
+
 def create_sighting_for_alert(
     octi: OpenCTI,
     identity: dict,
@@ -442,26 +541,9 @@ def create_sighting_for_alert(
     except Exception:
         seen = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    source_ip = (src.get("source") or {}).get("ip")
-    nat_ip = ((src.get("source") or {}).get("nat") or {}).get("ip")
-    rule_name = src.get("kibana.alert.rule.name") or "threat_match"
-    reason = src.get("kibana.alert.reason") or ""
-    proto = (src.get("network") or {}).get("protocol") or (src.get("network") or {}).get(
-        "transport"
-    )
     kibana_url = os.getenv("ELASTIC_SECURITY_KIBANA_URL", "").rstrip("/")
-    alert_link = f"{kibana_url}/app/security/alerts" if kibana_url else ""
-
-    description = (
-        f"Elastic Indicator Match sighting\n"
-        f"Rule: {rule_name}\n"
-        f"Matched IP: {ip}\n"
-        f"Source IP: {source_ip}"
-        + (f" (NAT {nat_ip})" if nat_ip else "")
-        + f"\nProtocol: {proto}\n"
-        f"Reason: {reason}\n"
-        f"Alert UUID: {alert_uuid}"
-    )
+    alert_link = kibana_alert_deep_link(kibana_url, str(alert_uuid))
+    description = build_l1_triage_description(src, ip, str(alert_uuid), seen)
 
     ext_id = create_ext_ref(octi, str(alert_uuid), ip, alert_link)
     sighting = create_sighting(

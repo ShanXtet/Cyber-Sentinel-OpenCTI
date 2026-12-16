@@ -258,6 +258,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_IMPORT_FILE_STIX_ID} # Valid UUIDv4
       - CONNECTOR_TYPE=INTERNAL_IMPORT_FILE
       - CONNECTOR_NAME=ImportFileStix
@@ -273,6 +275,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_IMPORT_DOCUMENT_ID} # Valid UUIDv4
       - CONNECTOR_TYPE=INTERNAL_IMPORT_FILE
       - CONNECTOR_NAME=ImportDocument
@@ -290,6 +294,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_IMPORT_FILE_YARA_ID} # Valid UUIDv4
       - CONNECTOR_NAME=ImportFileYARA
       - CONNECTOR_VALIDATE_BEFORE_IMPORT=true # Validate any bundle before import
@@ -305,6 +311,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_ANALYSIS_ID} # Valid UUIDv4
       - CONNECTOR_TYPE=INTERNAL_ANALYSIS
       - CONNECTOR_NAME=ImportDocumentAnalysis
@@ -321,6 +329,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_IMPORT_EXTERNAL_REFERENCE_ID}
       - CONNECTOR_NAME=ImportExternalReference
     restart: always
@@ -337,6 +347,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_OPENCTI_ID}
       - "CONNECTOR_NAME=OpenCTI Datasets"
       - CONNECTOR_SCOPE=marking-definition,identity,location
@@ -350,6 +362,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_MITRE_ID}
       - "CONNECTOR_NAME=MITRE ATT&CK"
       - CONNECTOR_SCOPE=tool,report,malware,identity,campaign,intrusion-set,attack-pattern,course-of-action,x-mitre-data-source,x-mitre-data-component,x-mitre-matrix,x-mitre-tactic,x-mitre-collection
@@ -376,6 +390,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_ALIENVAULT_ID}
       - CONNECTOR_NAME=AlienVault OTX
       - CONNECTOR_SCOPE=alienvault
@@ -404,6 +420,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_CISA_KEV_ID}
       - CONNECTOR_NAME=CISA KEV
       - CONNECTOR_SCOPE=cisa
@@ -425,6 +443,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_CVE_ID}
       - CONNECTOR_NAME=Common Vulnerabilities and Exposures
       - CONNECTOR_SCOPE=cve
@@ -447,6 +467,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_RANSOMWARELIVE_ID}
       - "CONNECTOR_NAME=Ransomware.live"
       - CONNECTOR_SCOPE=identity,domain-name,location,threat-actor,intrusion-set,campaign,report,relationship
@@ -475,6 +497,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_MISP_ID}
       - CONNECTOR_TYPE=EXTERNAL_IMPORT
       - CONNECTOR_NAME=MISP
@@ -503,7 +527,8 @@ services:
       - TZ=${WAZUH_CONNECTOR_TZ:-UTC}
       - USE_TZ=true
       - OPENCTI_URL=http://opencti:8080
-      - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - OPENCTI_TOKEN=${CONNECTOR_WAZUH_TOKEN:-${OPENCTI_ADMIN_TOKEN}}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=false
       - CONNECTOR_ID=${CONNECTOR_WAZUH_ID}
       - CONNECTOR_NAME=Wazuh
       - CONNECTOR_SCOPE=Artifact,Directory,Domain-Name,Email-Addr,Hostname,IPv4-Addr,IPv6-Addr,Mac-Addr,Network-Traffic,Process,StixFile,Url,User-Account,User-Agent,Windows-Registry-Key,Windows-Registry-Value-Type,Vulnerability,Indicator
@@ -606,15 +631,22 @@ services:
 
   connector-abuseipdb-ipblacklist:
     image: opencti/connector-abuseipdb-ipblacklist:latest
+    # Host systemd-resolved often returns EAI_AGAIN / gaierror -3 for external APIs
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_ABUSEIPDB_IPBLACKLIST_ID}
       - CONNECTOR_NAME=AbuseIPDB IP Blacklist
       - CONNECTOR_SCOPE=abuseipdb
       - CONNECTOR_LOG_LEVEL=${CONNECTOR_ABUSEIPDB_LOG_LEVEL:-info}
       - CONNECTOR_DURATION_PERIOD=PT12H
       - ABUSEIPDB_API_KEY=${ABUSEIPDB_API_KEY}
+      # Only import IPs at/above this AbuseIPDB abuseConfidenceScore into OpenCTI
       - ABUSEIPDB_SCORE=${ABUSEIPDB_SCORE:-75}
       - ABUSEIPDB_TLP_LEVEL=${ABUSEIPDB_TLP_LEVEL:-clear}
       # Optional filters:
@@ -629,9 +661,14 @@ services:
         condition: service_healthy
   connector-virustotal:
     image: opencti/connector-virustotal:latest
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_VIRUSTOTAL_ID}
       - CONNECTOR_TYPE=INTERNAL_ENRICHMENT
       - CONNECTOR_NAME=VirusTotal
@@ -649,18 +686,19 @@ services:
       - VIRUSTOTAL_FILE_INDICATOR_VALID_MINUTES=2880 # How long the indicator is valid for in minutes
       - VIRUSTOTAL_FILE_INDICATOR_DETECT=true # Whether or not to set detection for the indicator to true
       # IP specific config settings
-      - VIRUSTOTAL_IP_INDICATOR_CREATE_POSITIVES=10 # Create an indicator for IPv4 based observables once this positive theshold is reached. Note: specify 0 to disable indicator creation
+      # Raise positives to keep only stronger VT community hits as Indicators (feeds logs-ti via stream)
+      - VIRUSTOTAL_IP_INDICATOR_CREATE_POSITIVES=${VIRUSTOTAL_IP_INDICATOR_CREATE_POSITIVES:-15}
       - VIRUSTOTAL_IP_INDICATOR_VALID_MINUTES=2880 # How long the indicator is valid for in minutes
       - VIRUSTOTAL_IP_INDICATOR_DETECT=true # Whether or not to set detection for the indicator to true
       - VIRUSTOTAL_IP_ADD_RELATIONSHIPS=true # Whether or not to add ASN and location resolution relationships
       # Domain specific config settings
-      - VIRUSTOTAL_DOMAIN_INDICATOR_CREATE_POSITIVES=10 # Create an indicator for Domain based observables once this positive theshold is reached. Note: specify 0 to disable indicator creation
+      - VIRUSTOTAL_DOMAIN_INDICATOR_CREATE_POSITIVES=${VIRUSTOTAL_DOMAIN_INDICATOR_CREATE_POSITIVES:-15}
       - VIRUSTOTAL_DOMAIN_INDICATOR_VALID_MINUTES=2880 # How long the indicator is valid for in minutes
       - VIRUSTOTAL_DOMAIN_INDICATOR_DETECT=true # Whether or not to set detection for the indicator to true
       - VIRUSTOTAL_DOMAIN_ADD_RELATIONSHIPS=true # Whether or not to add IP resolution relationships
       # URL specific config settings
       - VIRUSTOTAL_URL_UPLOAD_UNSEEN=false # Whether to upload URLs that VirusTotal has no record of for analysis
-      - VIRUSTOTAL_URL_INDICATOR_CREATE_POSITIVES=10 # Create an indicator for Url based observables once this positive theshold is reached. Note: specify 0 to disable indicator creation
+      - VIRUSTOTAL_URL_INDICATOR_CREATE_POSITIVES=${VIRUSTOTAL_URL_INDICATOR_CREATE_POSITIVES:-15}
       - VIRUSTOTAL_URL_INDICATOR_VALID_MINUTES=2880 # How long the indicator is valid for in minutes
       - VIRUSTOTAL_URL_INDICATOR_DETECT=true # Whether or not to set detection for the indicator to true
     deploy:
@@ -684,14 +722,18 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      # Old pycti (6.9.x) crashes on 7.x: 'Cannot query field api_token' -> auto-create SA off
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=false
       - CONNECTOR_ID=${CONNECTOR_ELASTIC_INTEL_ID}
       - CONNECTOR_NAME=Elastic Security Intel
       - CONNECTOR_SCOPE=elastic-security-intel
       - CONNECTOR_LOG_LEVEL=${ELASTIC_CONNECTOR_LOG_LEVEL:-info}
       - CONNECTOR_LIVE_STREAM_ID=${CONNECTOR_ELASTIC_LIVE_STREAM_ID}
       - CONNECTOR_LIVE_STREAM_LISTEN_DELETE=true
-      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=false
+      # true = do not pull related Observables into logs-ti (Indicator-only stream recommended)
+      - CONNECTOR_LIVE_STREAM_NO_DEPENDENCIES=${ELASTIC_INTEL_NO_DEPENDENCIES:-true}
       - ELASTIC_SECURITY_URL=${ELASTICSEARCH_EXTERNAL_HOSTS}
+      # API key needs indices privileges [all] (or delete+write) on logs-ti_* — create/upsert uses delete_by_query
       - ELASTIC_SECURITY_API_KEY=${ELASTIC_SECURITY_API_KEY}
       - ELASTIC_SECURITY_VERIFY_SSL=${ELASTICSEARCH_EXTERNAL_SSL_VERIFY:-false}
       - ELASTIC_SECURITY_KIBANA_URL=${ELASTIC_SECURITY_KIBANA_URL:-http://192.168.11.227:5601}
@@ -716,6 +758,8 @@ services:
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT=true
+      - CONNECTOR_AUTO_CREATE_SERVICE_ACCOUNT_CONFIDENCE_LEVEL=80
       - CONNECTOR_ID=${CONNECTOR_ELASTIC_INCIDENTS_ID}
       - CONNECTOR_NAME=Elastic Security Incidents
       - CONNECTOR_SCOPE=elastic-security-incidents
@@ -770,7 +814,86 @@ services:
       options:
         max-size: 50m
 
+  ###########################
+  # SOC DASHBOARD (open source Grafana, AGPLv3)
+  # Reads FortiGate (filebeat-*), OpenCTI TI (logs-ti_*) from Elastic and Wazuh (wazuh-alerts-*) from OpenSearch.
+  # Start: docker compose -f docker-compose.yml --profile soc up -d --no-deps grafana
+  ###########################
+  grafana:
+    image: grafana/grafana-oss:${GRAFANA_TAG:-11.3.0}
+    profiles: ["soc"]
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3004}:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_INSTALL_PLUGINS=grafana-opensearch-datasource
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/soc-overview.json
+      - GRAFANA_ELASTIC_API_KEY=${GRAFANA_ELASTIC_API_KEY}
+      - GRAFANA_WAZUH_USER=${GRAFANA_WAZUH_USER}
+      - GRAFANA_WAZUH_PASSWORD=${GRAFANA_WAZUH_PASSWORD}
+      - GRAFANA_OPENCTI_URL=${GRAFANA_OPENCTI_URL:-http://192.168.11.56:9080}
+      - GRAFANA_KIBANA_URL=${GRAFANA_KIBANA_URL:-http://192.168.11.227:5601}
+      - GRAFANA_ELASTIC_URL=${GRAFANA_ELASTIC_URL:-http://192.168.11.227:9200}
+      - GRAFANA_WAZUH_URL=${GRAFANA_WAZUH_URL:-https://192.168.100.6:9200}
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    logging:
+      options:
+        max-size: 50m
+        max-file: "3"
+
+  ###########################
+  # SOC ACTIONS: threat view + approval-gated response (FortiGate / Wazuh AR / OpenCTI incident)
+  # DRY_RUN is on by default. Start: docker compose -f docker-compose.yml --profile soc up -d --build --no-deps soc-actions
+  ###########################
+  soc-actions:
+    build: ./soc-actions
+    profiles: ["soc"]
+    restart: unless-stopped
+    ports:
+      - "${SOC_ACTIONS_PORT:-8088}:8088"
+    environment:
+      - SOC_ACTIONS_DRY_RUN=${SOC_ACTIONS_DRY_RUN:-true}
+      - SOC_ACTIONS_USER=${SOC_ACTIONS_USER:-soc}
+      - SOC_ACTIONS_PASSWORD=${SOC_ACTIONS_PASSWORD}
+      - SOC_ACTIONS_DB=/data/audit.db
+      - SOC_ALLOW_PRIVATE_BLOCK=${SOC_ALLOW_PRIVATE_BLOCK:-false}
+      - GRAFANA_ELASTIC_URL=${GRAFANA_ELASTIC_URL:-http://192.168.11.227:9200}
+      - GRAFANA_ELASTIC_API_KEY=${GRAFANA_ELASTIC_API_KEY}
+      - GRAFANA_WAZUH_URL=${GRAFANA_WAZUH_URL:-https://192.168.100.6:9200}
+      - GRAFANA_WAZUH_USER=${GRAFANA_WAZUH_USER}
+      - GRAFANA_WAZUH_PASSWORD=${GRAFANA_WAZUH_PASSWORD}
+      - WAZUH_OPENSEARCH_VERIFY_TLS=${WAZUH_OPENSEARCH_VERIFY_TLS:-false}
+      - SOC_OPENCTI_URL=http://opencti:8080
+      - OPENCTI_ADMIN_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - FORTIGATE_URL=${FORTIGATE_URL:-}
+      - FORTIGATE_API_TOKEN=${FORTIGATE_API_TOKEN:-}
+      - FORTIGATE_VDOM=${FORTIGATE_VDOM:-root}
+      - FORTIGATE_BLOCK_ADDRGRP=${FORTIGATE_BLOCK_ADDRGRP:-}
+      - FORTIGATE_VERIFY_TLS=${FORTIGATE_VERIFY_TLS:-false}
+      - WAZUH_API_URL=${WAZUH_API_URL:-}
+      - WAZUH_API_USER=${WAZUH_API_USER:-}
+      - WAZUH_API_PASSWORD=${WAZUH_API_PASSWORD:-}
+      - WAZUH_API_VERIFY_TLS=${WAZUH_API_VERIFY_TLS:-false}
+      - WAZUH_AR_COMMAND=${WAZUH_AR_COMMAND:-firewall-drop}
+    volumes:
+      - socactionsdata:/data
+    logging:
+      options:
+        max-size: 50m
+        max-file: "3"
+
 volumes:
+  grafanadata:
+  socactionsdata:
   esdata:
   s3data:
   redisdata:
