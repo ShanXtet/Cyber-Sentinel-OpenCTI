@@ -814,6 +814,74 @@ services:
       options:
         max-size: 50m
 
+  # Public breach-event knowledge (HIBP catalog + VCDB). Metadata only — no dumps.
+  # Start: docker compose --profile breaches up -d --build --no-deps connector-breach-knowledge
+  connector-breach-knowledge:
+    build:
+      context: ./connectors/breach-knowledge
+    image: cyber-sentinel/connector-breach-knowledge:${BREACH_KNOWLEDGE_TAG:-local}
+    profiles: ["breaches"]
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - OPENCTI_SSL_VERIFY=false
+      - CONNECTOR_LOG_LEVEL=${BREACH_LOG_LEVEL:-info}
+      - CONNECTOR_DURATION_PERIOD=${BREACH_DURATION:-PT12H}
+      - BREACH_ENABLE_HIBP=${BREACH_ENABLE_HIBP:-true}
+      - BREACH_ENABLE_VCDB=${BREACH_ENABLE_VCDB:-true}
+      - BREACH_MAX_PER_RUN=${BREACH_MAX_PER_RUN:-400}
+      - VCDB_MIN_YEAR=${VCDB_MIN_YEAR:-2018}
+      - HIBP_SKIP_SPAMLISTS=${HIBP_SKIP_SPAMLISTS:-true}
+      - HIBP_SKIP_UNVERIFIED=${HIBP_SKIP_UNVERIFIED:-false}
+      - BREACH_WRITE_PAUSE_SEC=${BREACH_WRITE_PAUSE_SEC:-0.05}
+      - STATE_FILE=/var/cache/breach-knowledge/state.json
+      - CACHE_DIR=/var/cache/breach-knowledge
+    volumes:
+      - breach_knowledge_cache:/var/cache/breach-knowledge
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    restart: always
+    depends_on:
+      opencti:
+        condition: service_healthy
+    logging:
+      options:
+        max-size: 50m
+
+  # Public sanctions lists (OFAC SDN + UN + EU). Screening / knowledge only.
+  # Start: docker compose --profile sanctions up -d --build --no-deps connector-sanctions-knowledge
+  connector-sanctions-knowledge:
+    build:
+      context: ./connectors/sanctions-knowledge
+    image: cyber-sentinel/connector-sanctions-knowledge:${SANCTIONS_KNOWLEDGE_TAG:-local}
+    profiles: ["sanctions"]
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - OPENCTI_SSL_VERIFY=false
+      - CONNECTOR_LOG_LEVEL=${SANCTIONS_LOG_LEVEL:-info}
+      - CONNECTOR_DURATION_PERIOD=${SANCTIONS_DURATION:-PT12H}
+      - SANCTIONS_ENABLE_OFAC=${SANCTIONS_ENABLE_OFAC:-true}
+      - SANCTIONS_ENABLE_UN=${SANCTIONS_ENABLE_UN:-true}
+      - SANCTIONS_ENABLE_EU=${SANCTIONS_ENABLE_EU:-true}
+      - SANCTIONS_MAX_PER_RUN=${SANCTIONS_MAX_PER_RUN:-1500}
+      - SANCTIONS_WRITE_PAUSE_SEC=${SANCTIONS_WRITE_PAUSE_SEC:-0.03}
+      - STATE_FILE=/var/cache/sanctions-knowledge/state.json
+      - CACHE_DIR=/var/cache/sanctions-knowledge
+    volumes:
+      - sanctions_knowledge_cache:/var/cache/sanctions-knowledge
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    restart: always
+    depends_on:
+      opencti:
+        condition: service_healthy
+    logging:
+      options:
+        max-size: 50m
+
   ###########################
   # SOC DASHBOARD (open source Grafana, AGPLv3)
   # Reads FortiGate (filebeat-*), OpenCTI TI (logs-ti_*) from Elastic and Wazuh (wazuh-alerts-*) from OpenSearch.
@@ -902,3 +970,5 @@ volumes:
   pgsqlxtmonedata:
   wazuhconnectorcache:
   elastic_alert_sightings_cache:
+  breach_knowledge_cache:
+  sanctions_knowledge_cache:

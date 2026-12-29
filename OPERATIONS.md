@@ -81,6 +81,34 @@ docker compose up -d connector-ransomwarelive
 python scripts/create_ransomware_dashboard.py
 ```
 
+## Breach knowledge (worldwide public events)
+
+Public breach catalogs are imported as **Incidents** + learning **Reports**,
+linked to victims, countries, and ATT&CK techniques when mapping is possible.
+
+- Dashboard: **Dashboards → Breach Knowledge**
+- Guide: [`BREACHES.md`](./BREACHES.md)
+- Sources: Have I Been Pwned catalog + VCDB (metadata only)
+
+```bash
+docker compose -f docker-compose.opensearch.yml --profile breaches up -d --build --no-deps connector-breach-knowledge
+python3 scripts/create_breaches_dashboard.py
+```
+
+## Sanctions knowledge (OFAC, UN, EU)
+
+Official public sanctions lists are imported as **Organizations** and
+**Individuals**, plus one snapshot Report per list.
+
+- Dashboard: **Dashboards → Sanctions Knowledge**
+- Guide: [`SANCTIONS.md`](./SANCTIONS.md)
+- Titles: listed party names under Entities, label `sanctions`
+
+```bash
+docker compose -f docker-compose.opensearch.yml --profile sanctions up -d --build --no-deps connector-sanctions-knowledge
+python3 scripts/create_sanctions_dashboard.py
+```
+
 ## Import STIX / MISP data (UI)
 
 1. **STIX 2.x bundle**: Data → Import → upload `.json` (ImportFileStix).  

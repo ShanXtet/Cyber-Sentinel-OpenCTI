@@ -4,7 +4,7 @@ Goal: run OpenCTI **without** XTM One, XTM Composer, or paid companion services,
 
 | Pipeline | Components |
 |----------|------------|
-| Threat feeds | VirusTotal, AbuseIPDB, AlienVault OTX, MITRE, OpenCTI datasets |
+| Threat feeds | VirusTotal, AbuseIPDB, AlienVault OTX, MITRE, OpenCTI datasets, breach knowledge (HIBP + VCDB), sanctions knowledge (OFAC + UN + EU) |
 | Myanmar news → Telegram | Notifier + `myanmar_news_telegram_watcher.py` (PM2) |
 | IOC → Elastic | `elastic-security-intel` → `logs-ti_*` |
 | Elastic alert → OpenCTI | `elastic-alert-sightings` (Sightings, **not** Incidents) |
@@ -165,6 +165,32 @@ Sets **platform title** `Cyber Sentinel`, griffin logos, navy/cyan theme, and re
 
 ---
 
+## Breach knowledge
+
+Public worldwide breach events → OpenCTI Incidents / Reports.
+
+```bash
+docker compose -f docker-compose.opensearch.yml --profile breaches up -d --build --no-deps connector-breach-knowledge
+python3 scripts/create_breaches_dashboard.py
+```
+
+See [BREACHES.md](./BREACHES.md).
+
+---
+
+## Sanctions knowledge
+
+Official OFAC, UN, and EU lists → OpenCTI Organizations / Individuals.
+
+```bash
+docker compose -f docker-compose.opensearch.yml --profile sanctions up -d --build --no-deps connector-sanctions-knowledge
+python3 scripts/create_sanctions_dashboard.py
+```
+
+See [SANCTIONS.md](./SANCTIONS.md).
+
+---
+
 ## Verify checklist
 
 ```bash
@@ -182,3 +208,5 @@ docker logs --tail 20 xtm-connector-elastic-security-intel-1 2>&1
 | Intel | listens to stream, CREATE into logs-ti |
 | Sightings | new Sighting after Indicator Match alert |
 | Telegram | test message / Myanmar report ping |
+| Breach knowledge | Incidents labeled `data-breach` after connector run |
+| Sanctions knowledge | Organizations/Individuals labeled `sanctions` after connector run |

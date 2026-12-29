@@ -65,6 +65,20 @@ echo "Waiting for OpenCTI health..."
 sleep 20
 "${COMPOSE_OS[@]}" up -d --no-deps worker
 
+echo "=== Breach knowledge (HIBP catalog + VCDB) ==="
+if [[ -d connectors/breach-knowledge ]]; then
+  "${COMPOSE_OS[@]}" --profile breaches up -d --build --no-deps connector-breach-knowledge || true
+else
+  echo "WARN: connectors/breach-knowledge missing"
+fi
+
+echo "=== Sanctions knowledge (OFAC + UN + EU) ==="
+if [[ -d connectors/sanctions-knowledge ]]; then
+  "${COMPOSE_OS[@]}" --profile sanctions up -d --build --no-deps connector-sanctions-knowledge || true
+else
+  echo "WARN: connectors/sanctions-knowledge missing"
+fi
+
 # Built-in connectors already in opensearch compose (mitre, opencti datasets, …)
 # AbuseIPDB / VT live in main compose (always-on when started)
 echo "=== Threat feeds (AbuseIPDB + VirusTotal + AlienVault if present) ==="
