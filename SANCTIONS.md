@@ -44,7 +44,9 @@ python3 scripts/create_sanctions_dashboard.py
 ```
 
 The connector writes up to `SANCTIONS_MAX_PER_RUN` new parties per run
-(default 1500), then continues every 12 hours until the lists are in.
+(default 1500), starting with UN, then EU, then OFAC. While parties remain,
+the next batch starts after 5 minutes. Once caught up, the connector checks
+every 12 hours. A failed run is retried after 15 minutes.
 
 ## Correlation with breaches
 

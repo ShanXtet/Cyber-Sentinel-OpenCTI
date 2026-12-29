@@ -8,17 +8,20 @@ It stores knowledge objects, not stolen datasets.
 | OpenCTI object | Role |
 |---|---|
 | **Incident** | One breach event (`HIBP: …` or `VCDB: …`) |
-| **Report** | Learning write-up: victim, data classes, techniques, sources |
+| **Report** | Learning write-up: victim, data classes, techniques, sources. The same text is in the Incident description. |
 | **Organization** | Victim named in the public record |
 | **Country** | Linked when VCDB provides an ISO country code |
 | **Domain-Name** | Linked when HIBP publishes the breached site domain |
 | **Attack Pattern** | MITRE ATT&CK techniques mapped from VERIS or public text |
+| **Intrusion Set** | `attributed-to` the actor named in VCDB. Existing groups are reused; other organized-crime groups are created with confidence 50. |
+| **Vulnerability** | CVEs named in the public record |
 | Label `data-breach` | Dashboard and list filters |
 
 ## Sources
 
 1. **Have I Been Pwned catalog** — public breach names, dates, descriptions,
    record counts, and data classes. No API key. No email lookup.
+   Data from [Have I Been Pwned](https://haveibeenpwned.com), CC BY 4.0.
 2. **VCDB (VERIS Community Database)** — public incidents coded with actor,
    action, victim, and data attributes. Better for technique correlation.
 
@@ -51,9 +54,14 @@ docker compose -f docker-compose.opensearch.yml --profile breaches up -d --build
 docker logs -f --tail=80 xtm-connector-breach-knowledge-1
 ```
 
-First sync writes up to `BREACH_MAX_PER_RUN` new events (default 400), then
-continues every 12 hours until the catalogs are in. Raise the cap if you want
-a faster backfill and the VM has spare CPU/RAM.
+Events load newest first in batches of `BREACH_MAX_PER_RUN` (default 400).
+While events remain, the next batch starts after 5 minutes. Once caught up,
+the connector checks every 12 hours. A failed run is retried after 15 minutes.
+
+Before starting, check **Profile → Triggers**. A live trigger such as
+`All new Reports -> Telegram` would send one alert per breach (about 4,000).
+`scripts/myanmar_news_telegram_watcher.py` ignores these reports; restart it
+with `pm2 restart myanmar-news-telegram` after pulling.
 
 Create the dashboard after the first successful run:
 
@@ -73,8 +81,10 @@ python3 scripts/create_breaches_dashboard.py
 
 - Same technique, different victims → recurring intrusion pattern
 - Same sector label (`sector:healthcare`, `sector:finance`, …) → industry targeting
-- Same data classes (passwords, health records, payment data) → impact pattern
-- VCDB actor names are public reporting, not confirmed attribution
+- Same data label (`data:credentials`, `data:health`, `data:financial`, …) → impact pattern
+- Same Intrusion Set or CVE → compare the attack sequences in each incident
+- ATT&CK mappings are approximate, and VCDB actor names come from public reporting
+- About 750 MOVEit/Cl0p victims from 2023 dominate those counts in VCDB
 
 ## Safety
 

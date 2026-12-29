@@ -168,41 +168,59 @@ _REPORT_NODE = """
 """
 
 
+KNOWLEDGE_LABELS = ("data-breach", "sanctions")
+_EXCLUDE_FILTERS: dict | None = None
+
+
+def knowledge_exclude_filters(token: str, api: str) -> dict | None:
+    """Exclude breach/sanctions knowledge reports so backfills do not fill the window."""
+    global _EXCLUDE_FILTERS
+    if _EXCLUDE_FILTERS is not None:
+        return _EXCLUDE_FILTERS or None
+    ids: list[str] = []
+    for value in KNOWLEDGE_LABELS:
+        data = gql(
+            token,
+            api,
+            "query($f: FilterGroup) { labels(filters: $f, first: 1) { edges { node { id } } } }",
+            {"f": {
+                "mode": "and",
+                "filters": [{"key": "value", "values": [value], "operator": "eq", "mode": "or"}],
+                "filterGroups": [],
+            }},
+        )
+        ids += [e["node"]["id"] for e in data["labels"]["edges"]]
+    if not ids:
+        return None
+    _EXCLUDE_FILTERS = {
+        "mode": "and",
+        "filters": [{"key": "objectLabel", "values": ids, "operator": "not_eq", "mode": "and"}],
+        "filterGroups": [],
+    }
+    return _EXCLUDE_FILTERS
+
+
 def fetch_recent_reports(token: str, api: str, search: str | None = None) -> list[dict]:
+    global _EXCLUDE_FILTERS
     # Optional search uses OpenCTI full-text (helps catch keyword hits beyond latest 50)
-    if search:
-        data = gql(
-            token,
-            api,
-            f"""
-            query($search: String) {{
-              reports(first: 50, orderBy: created_at, orderMode: desc, search: $search) {{
-                edges {{
-                  node {{
-                    {_REPORT_NODE}
-                  }}
-                }}
-              }}
-            }}
-            """,
-            {"search": search},
-        )
-    else:
-        data = gql(
-            token,
-            api,
-            f"""
-            {{
-              reports(first: 50, orderBy: created_at, orderMode: desc) {{
-                edges {{
-                  node {{
-                    {_REPORT_NODE}
-                  }}
-                }}
-              }}
-            }}
-            """,
-        )
+    query = f"""
+    query($search: String, $filters: FilterGroup) {{
+      reports(first: 50, orderBy: created_at, orderMode: desc, search: $search, filters: $filters) {{
+        edges {{
+          node {{
+            {_REPORT_NODE}
+          }}
+        }}
+      }}
+    }}
+    """
+    try:
+        filters = knowledge_exclude_filters(token, api)
+        data = gql(token, api, query, {"search": search, "filters": filters})
+    except RuntimeError as exc:
+        print(f"[warn] could not exclude knowledge reports server-side: {str(exc)[:200]}")
+        _EXCLUDE_FILTERS = {}
+        data = gql(token, api, query, {"search": search, "filters": None})
     return [e["node"] for e in data["reports"]["edges"]]
 
 
@@ -312,6 +330,10 @@ def run_once(
     for report in reports:
         rid = report["id"]
         if rid in seen:
+            continue
+        # Historical breach/sanctions backfills would flood the channel.
+        title = report.get("name") or ""
+        if title.startswith(("Breach knowledge:", "Sanctions knowledge:")):
             continue
         if not matches(report, pattern, fields):
             continue

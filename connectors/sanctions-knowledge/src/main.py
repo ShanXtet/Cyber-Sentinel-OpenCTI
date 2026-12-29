@@ -299,6 +299,9 @@ def parse_eu() -> list[dict[str, Any]]:
         country = clean_field(
             row.get("Address_CountryDescription") or row.get("Citizenship_CountryDescription")
         )
+        iso = clean_field(row.get("Address_CountryIso2Code") or row.get("Citizenship_CountryIso2Code")).upper()
+        if iso == "00" or country.upper() == "UNKNOWN":
+            iso, country = "", ""
         remark = clean_field(row.get("Entity_Remark") or row.get("NameAlias_Remark"))
         listed = clean_field(row.get("Entity_DesignationDate"))
         item = grouped.get(logical_id)
@@ -314,6 +317,7 @@ def parse_eu() -> list[dict[str, Any]]:
                 "aliases": [],
                 "programs": [program] if program else [],
                 "country": country or None,
+                "country_code": iso or None,
                 "listed_on": listed or None,
                 "remarks": remark,
                 "labels": ["sanctions", "eu-sanctions"],
@@ -327,6 +331,7 @@ def parse_eu() -> list[dict[str, Any]]:
             item["programs"].append(program)
         if country and not item.get("country"):
             item["country"] = country
+            item["country_code"] = iso or None
     out = [item for item in grouped.values() if item.get("name")]
     for item in out:
         item["aliases"] = item["aliases"][:25]
@@ -336,10 +341,11 @@ def parse_eu() -> list[dict[str, Any]]:
 
 def collect_entries() -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
+    # Smallest list first so every source shows up early in the backfill.
     sources = (
-        ("SANCTIONS_ENABLE_OFAC", True, parse_ofac, "OFAC"),
         ("SANCTIONS_ENABLE_UN", True, parse_un, "UN"),
         ("SANCTIONS_ENABLE_EU", True, parse_eu, "EU"),
+        ("SANCTIONS_ENABLE_OFAC", True, parse_ofac, "OFAC"),
     )
     for flag, default, parser, label in sources:
         if not env_bool(flag, default):
@@ -368,6 +374,7 @@ class OpenCTI:
             }
         )
         self.cache: dict[str, str] = {}
+        self.countries: dict[str, str] | None = None
 
     def gql(self, query: str, variables: dict | None = None) -> dict:
         payload = {"query": query, "variables": variables or {}}
@@ -485,46 +492,64 @@ def add_external_ref(octi: OpenCTI, entry: dict[str, Any]) -> str | None:
     return (created.get("externalReferenceAdd") or {}).get("id")
 
 
+def name_filter(name: str) -> dict[str, Any]:
+    """Exact-match filter. Free-text `search` fails on long names."""
+    return {
+        "mode": "and",
+        "filters": [{"key": "name", "values": [name], "operator": "eq", "mode": "or"}],
+        "filterGroups": [],
+    }
+
+
 def find_identity(octi: OpenCTI, name: str, identity_type: str) -> str | None:
     data = octi.gql(
         """
-        query($search: String, $types: [String]) {
-          identities(search: $search, first: 10, types: $types) {
+        query($filters: FilterGroup, $types: [String]) {
+          identities(filters: $filters, first: 10, types: $types) {
             edges { node { id name entity_type } }
           }
         }
         """,
-        {"search": name, "types": [identity_type]},
+        {"filters": name_filter(name[:256]), "types": [identity_type]},
     )
     for edge in ((data.get("identities") or {}).get("edges") or []):
         node = edge.get("node") or {}
-        if (node.get("name") or "").lower() == name.lower():
+        if (node.get("name") or "").lower() == name[:256].lower():
             return node.get("id")
     return None
 
 
 def find_country(octi: OpenCTI, name: str | None) -> str | None:
-    if not name:
+    """Match a country by ISO code alias or by name."""
+    if not name or name.strip().lower() in {"unknown", "00"} or name.strip() == "na":
         return None
-
-    def _lookup() -> str | None:
+    if octi.countries is None:
         data = octi.gql(
             """
-            query($search: String) {
-              locations(search: $search, first: 8, types: ["Country"]) {
-                edges { node { id name } }
+            {
+              locations(first: 500, types: ["Country"]) {
+                edges { node { id name x_opencti_aliases } }
               }
             }
-            """,
-            {"search": name},
+            """
         )
+        index: dict[str, str] = {}
         for edge in ((data.get("locations") or {}).get("edges") or []):
             node = edge.get("node") or {}
-            if (node.get("name") or "").lower() == name.lower():
-                return node.get("id")
-        return None
-
-    return octi.cached(f"country:{name.lower()}", _lookup)
+            for key in [node.get("name"), *(node.get("x_opencti_aliases") or [])]:
+                if key and node.get("id"):
+                    index[key.lower()] = node["id"]
+        octi.countries = index
+    key = name.strip().lower()
+    fallback = {
+        "türkiye": "tr",
+        "turkiye": "tr",
+        "iran (islamic republic of)": "ir",
+        "democratic people's republic of korea": "kp",
+        "state of palestine": "ps",
+        "united kingdom of great britain and northern ireland": "gb",
+    }.get(key)
+    return octi.countries.get(key) or (octi.countries.get(fallback) if fallback else None)
 
 
 def add_relationship(octi: OpenCTI, from_id: str, to_id: str, relationship_type: str) -> None:
@@ -581,7 +606,7 @@ def upsert_identity(octi: OpenCTI, entry: dict[str, Any], label_ids: list[str], 
     payload: dict[str, Any] = {
         "type": entry["identity_type"],
         "name": entry["name"][:256],
-        "x_opencti_aliases": entry.get("aliases") or [],
+        "x_opencti_aliases": [a[:256] for a in entry.get("aliases") or [] if len(a.strip()) >= 2],
         "objectLabel": label_ids,
         "update": True,
     }
@@ -607,6 +632,16 @@ def upsert_identity(octi: OpenCTI, entry: dict[str, Any], label_ids: list[str], 
 def upsert_list_report(octi: OpenCTI, source_name: str, count: int, label_ids: list[str]) -> None:
     name = f"Sanctions knowledge: {source_name}"
     published = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    # OpenCTI identifies a report by name + published date, so keep the original date.
+    existing = first_edge(
+        octi.gql(
+            "query($f: FilterGroup) { reports(filters: $f, first: 1) { edges { node { published } } } }",
+            {"f": name_filter(name)},
+        ),
+        "reports",
+    )
+    if existing and existing.get("published"):
+        published = existing["published"]
     content = "\n".join(
         [
             f"# {name}",
@@ -658,12 +693,12 @@ def import_entry(octi: OpenCTI, entry: dict[str, Any]) -> None:
             label_ids.append(lid)
     ext_id = add_external_ref(octi, entry)
     identity_id = upsert_identity(octi, entry, label_ids, ext_id)
-    country_id = find_country(octi, entry.get("country"))
+    country_id = find_country(octi, entry.get("country_code")) or find_country(octi, entry.get("country"))
     if country_id:
         add_relationship(octi, identity_id, country_id, "located-at")
 
 
-def run_once() -> None:
+def run_once() -> bool:
     dry_run = env_bool("SANCTIONS_DRY_RUN", False)
     max_per_run = env_int("SANCTIONS_MAX_PER_RUN", 1500)
     entries = collect_entries()
@@ -682,7 +717,9 @@ def run_once() -> None:
             )
         LOG.info("Source counts %s", counts)
         LOG.info("Dry run complete; no OpenCTI writes")
-        return
+        return False
+    if not entries:
+        raise RuntimeError("No sanctions lists could be loaded")
 
     octi = OpenCTI()
     ensure_label(octi, "sanctions", "#b45309")
@@ -691,6 +728,7 @@ def run_once() -> None:
     created = 0
     skipped = 0
     errors = 0
+    streak = 0
     for entry in entries:
         if created >= max_per_run:
             break
@@ -702,13 +740,18 @@ def run_once() -> None:
             import_entry(octi, entry)
             imported.add(key)
             created += 1
+            streak = 0
             if created % 50 == 0:
                 state["imported"] = list(imported)
                 save_state(state)
                 LOG.info("Progress created=%s skipped=%s", created, skipped)
         except Exception as exc:
             errors += 1
+            streak += 1
             LOG.error("Failed %s: %s", key, exc)
+            if streak >= 10:
+                LOG.error("Stopping this batch after 10 consecutive failures")
+                break
         time.sleep(float(os.getenv("SANCTIONS_WRITE_PAUSE_SEC", "0.03")))
 
     source_labels = {
@@ -727,13 +770,17 @@ def run_once() -> None:
     state["imported"] = list(imported)
     state["last_run"] = datetime.now(timezone.utc).isoformat()
     save_state(state)
+    remaining = sum(1 for e in entries if e["key"] not in imported)
     LOG.info(
         "Run complete created=%s skipped=%s errors=%s remaining=%s",
         created,
         skipped,
         errors,
-        max(0, len(entries) - skipped - created),
+        remaining,
     )
+    if errors and not created:
+        raise RuntimeError("Every entry in this batch failed")
+    return created >= max_per_run and remaining > errors
 
 
 def main() -> None:
@@ -744,14 +791,17 @@ def main() -> None:
     once = env_bool("SANCTIONS_RUN_ONCE", False)
     interval = parse_duration_seconds(os.getenv("CONNECTOR_DURATION_PERIOD", "PT12H"))
     while True:
+        wait = interval
         try:
-            run_once()
+            if run_once():
+                wait = min(interval, 300)
         except Exception as exc:
             LOG.exception("Run failed: %s", exc)
+            wait = min(interval, 900)
         if once:
             break
-        LOG.info("Sleeping %s seconds", interval)
-        time.sleep(interval)
+        LOG.info("Sleeping %s seconds", wait)
+        time.sleep(wait)
 
 
 if __name__ == "__main__":

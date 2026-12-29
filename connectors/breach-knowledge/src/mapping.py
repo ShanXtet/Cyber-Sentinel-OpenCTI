@@ -7,77 +7,92 @@ exploit steps.
 
 from __future__ import annotations
 
-# VERIS action.variety / malware.variety / social.variety → ATT&CK
-VERIS_TO_ATTACK: dict[str, list[str]] = {
-    # Hacking
-    "SQLi": ["T1190"],
-    "XSS": ["T1059.007"],
-    "CSRF": ["T1190"],
-    "Path traversal": ["T1190"],
-    "Abuse of functionality": ["T1190"],
-    "Brute force": ["T1110"],
-    "Use of stolen creds": ["T1078"],
-    "Buffer overflow": ["T1203"],
-    "HTTP request smuggling": ["T1190"],
-    "Forced browsing": ["T1190"],
-    "Format string": ["T1203"],
-    "Fuzzing": ["T1190"],
-    "XML injection": ["T1190"],
-    "LDAP injection": ["T1190"],
-    "Command injection": ["T1059"],
-    "OS commanding": ["T1059"],
-    "Session fixation": ["T1539"],
-    "Session prediction": ["T1539"],
-    "Cryptanalysis": ["T1600"],
-    "DoS": ["T1498"],
-    "Exploit misconfig": ["T1190"],
-    "Misconfiguration": ["T1190"],
-    "HTTP request splitting": ["T1190"],
-    "RCE": ["T1190"],
-    # Malware
-    "Ransomware": ["T1486"],
-    "Backdoor": ["T1543"],
-    "Trojan": ["T1204"],
-    "RAT": ["T1219"],
-    "Spyware/Keylogger": ["T1056.001"],
-    "Password dumper": ["T1003"],
-    "RAM scraper": ["T1005"],
-    "Capture app data": ["T1005"],
-    "Adminware": ["T1072"],
-    "Downloader": ["T1105"],
-    "Exploit kit": ["T1190"],
-    "Worm": ["T1210"],
-    "Rootkit": ["T1014"],
-    "C2": ["T1071"],
-    "Scaner": ["T1046"],
-    "Spyware": ["T1056"],
-    "Client-side attack": ["T1189"],
-    # Social
-    "Phishing": ["T1566"],
-    "Pretexting": ["T1598"],
-    "Bribery": ["T1657"],
-    "Extortion": ["T1657"],
-    "Scam": ["T1566"],
-    "Spam": ["T1566.002"],
-    "Propaganda": ["T1585"],
-    # Error / misuse (kept as learning context; few ATT&CK IDs)
-    "Privilege abuse": ["T1078"],
-    "Knowledge abuse": ["T1078"],
+import re
+
+# (VERIS action category, variety) → ATT&CK
+VERIS_TO_ATTACK: dict[tuple[str, str], list[str]] = {
+    ("hacking", "SQLi"): ["T1190"],
+    ("hacking", "XSS"): ["T1059.007"],
+    ("hacking", "Path traversal"): ["T1190"],
+    ("hacking", "Abuse of functionality"): ["T1190"],
+    ("hacking", "Forced browsing"): ["T1190"],
+    ("hacking", "Brute force"): ["T1110"],
+    ("hacking", "Use of stolen creds"): ["T1078"],
+    ("hacking", "DoS"): ["T1499"],
+    ("malware", "Ransomware"): ["T1486"],
+    ("malware", "Backdoor"): ["T1071"],
+    ("malware", "C2"): ["T1071"],
+    ("malware", "Backdoor or C2"): ["T1071"],
+    ("malware", "Trojan"): ["T1204"],
+    ("malware", "RAT"): ["T1219"],
+    ("malware", "Spyware/Keylogger"): ["T1056.001"],
+    ("malware", "Password dumper"): ["T1003"],
+    ("malware", "RAM scraper"): ["T1005"],
+    ("malware", "Capture stored data"): ["T1005"],
+    ("malware", "Downloader"): ["T1105"],
+    ("malware", "Worm"): ["T1210"],
+    ("malware", "Destroy data"): ["T1485"],
+    ("malware", "Modify data"): ["T1565"],
+    ("malware", "Packet sniffer"): ["T1040"],
+    ("malware", "Client-side attack"): ["T1189"],
+    ("misuse", "Privilege abuse"): ["T1078"],
 }
 
-# Light keyword inference for HIBP public descriptions (no dump content).
+VERIS_VECTOR_TO_ATTACK: dict[tuple[str, str], list[str]] = {
+    ("hacking", "Partner"): ["T1199"],
+    ("hacking", "VPN"): ["T1133"],
+    ("malware", "Email attachment"): ["T1566.001"],
+    ("malware", "Email link"): ["T1566.002"],
+    ("malware", "Software update"): ["T1195"],
+}
+
+WEB_VECTORS = {"Web application", "Other network service"}
+
+# Keyword inference for HIBP public descriptions.
 DESCRIPTION_KEYWORDS: list[tuple[str, list[str]]] = [
-    ("ransomware", ["T1486"]),
-    ("phishing", ["T1566"]),
-    ("sql injection", ["T1190"]),
-    ("credential stuffing", ["T1110.004"]),
-    ("brute force", ["T1110"]),
-    ("malware", ["T1204"]),
-    ("zero-day", ["T1190"]),
-    ("zero day", ["T1190"]),
-    ("supply chain", ["T1195"]),
-    ("third-party", ["T1199"]),
+    (r"ransomware", ["T1486"]),
+    (r"(?<!v)phish", ["T1566"]),
+    (r"\bvishing|voice phishing", ["T1566.004"]),
+    (r"sql injection|zero[- ]day|0-day", ["T1190"]),
+    (r"credential stuffing", ["T1110.004"]),
+    (r"brute[- ]forc", ["T1110"]),
+    (r"supply chain", ["T1195"]),
+    (r"(compromised|stolen) (employee |staff |support )?(credentials|account)", ["T1078"]),
+    (r"extort", ["T1657"]),
 ]
+
+# Normalise common HIBP and VCDB data classes into shared labels.
+DATA_LABELS: dict[str, str] = {
+    "credentials": "credentials",
+    "api key": "credentials",
+    "session key": "credentials",
+    "passwords": "credentials",
+    "auth tokens": "credentials",
+    "medical": "health",
+    "health insurance information": "health",
+    "personal health data": "health",
+    "bank": "financial",
+    "payment": "financial",
+    "partial credit card data": "financial",
+    "credit cards": "financial",
+    "bank account numbers": "financial",
+    "personal": "personal",
+    "sensitive personal": "personal",
+    "names": "personal",
+    "dates of birth": "personal",
+    "physical addresses": "personal",
+    "phone numbers": "personal",
+    "government issued ids": "government-id",
+    "passport numbers": "government-id",
+    "social security numbers": "government-id",
+    "driver's licenses": "government-id",
+    "internal": "internal",
+    "private messages": "messages",
+    "email messages": "messages",
+    "source code": "source-code",
+    "secrets": "secrets",
+    "classified": "secrets",
+}
 
 NAICS_SECTOR: dict[str, str] = {
     "11": "agriculture",
@@ -250,23 +265,63 @@ ISO2_COUNTRY: dict[str, str] = {
 }
 
 
-def attack_ids_from_veris(varieties: list[str]) -> list[str]:
+def _as_list(value) -> list[str]:
+    if not value:
+        return []
+    return [str(v) for v in (value if isinstance(value, list) else [value]) if v]
+
+
+def attack_ids_from_veris(action: dict) -> list[str]:
     found: list[str] = []
-    for variety in varieties:
-        for attack_id in VERIS_TO_ATTACK.get(variety, []):
+
+    def add(*ids: str) -> None:
+        for attack_id in ids:
             if attack_id not in found:
                 found.append(attack_id)
+
+    for category, block in (action or {}).items():
+        if not isinstance(block, dict):
+            continue
+        varieties = _as_list(block.get("variety"))
+        vectors = _as_list(block.get("vector"))
+        results = _as_list(block.get("result"))
+        for variety in varieties:
+            add(*VERIS_TO_ATTACK.get((category, variety), []))
+            if category == "hacking" and variety == "Exploit vuln":
+                if "Infiltrate" not in results and "Elevate" in results:
+                    add("T1068")
+                elif "VPN" in vectors:
+                    add("T1133")
+                else:
+                    add("T1190")
+            elif category == "hacking" and variety == "Exploit misconfig" and WEB_VECTORS & set(vectors):
+                add("T1190")
+            elif (category, variety) == ("social", "Phishing"):
+                add("T1566.004" if "Phone" in vectors else "T1566")
+            elif (category, variety) == ("social", "Pretexting"):
+                add("T1598.004" if "Phone" in vectors else "T1598")
+            elif (category, variety) == ("social", "Extortion"):
+                add("T1657")
+        for vector in vectors:
+            add(*VERIS_VECTOR_TO_ATTACK.get((category, vector), []))
     return found
 
 
 def attack_ids_from_text(text: str) -> list[str]:
     blob = (text or "").lower()
     found: list[str] = []
-    for keyword, ids in DESCRIPTION_KEYWORDS:
-        if keyword in blob:
-            for attack_id in ids:
-                if attack_id not in found:
-                    found.append(attack_id)
+    for pattern, ids in DESCRIPTION_KEYWORDS:
+        if re.search(pattern, blob):
+            found.extend(i for i in ids if i not in found)
+    return found
+
+
+def data_labels(classes: list[str]) -> list[str]:
+    found: list[str] = []
+    for item in classes:
+        label = DATA_LABELS.get(str(item).lower())
+        if label and label not in found:
+            found.append(label)
     return found
 
 

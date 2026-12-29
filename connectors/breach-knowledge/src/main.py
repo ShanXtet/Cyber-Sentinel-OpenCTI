@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mapping import (  # noqa: E402
     attack_ids_from_text,
     attack_ids_from_veris,
+    data_labels,
     country_name,
     sector_from_naics,
 )
@@ -38,6 +39,7 @@ LOG = logging.getLogger("breach-knowledge")
 STATE_PATH = Path(os.getenv("STATE_FILE", "/var/cache/breach-knowledge/state.json"))
 CACHE_DIR = Path(os.getenv("CACHE_DIR", "/var/cache/breach-knowledge"))
 DEFAULT_DURATION_SEC = 12 * 3600
+STATE_VERSION = 2
 USER_AGENT = "Cyber-Sentinel-OpenCTI-breach-knowledge/1.0"
 
 
@@ -246,6 +248,28 @@ def fetch_vcdb_incidents() -> list[dict[str, Any]]:
 
 # ---------- OpenCTI GraphQL ----------
 
+MUTATIONS = {
+    "label": "LabelAddInput",
+    "externalReference": "ExternalReferenceAddInput",
+    "identity": "IdentityAddInput",
+    "incident": "IncidentAddInput",
+    "report": "ReportAddInput",
+    "stixCoreRelationship": "StixCoreRelationshipAddInput",
+    "intrusionSet": "IntrusionSetAddInput",
+    "vulnerability": "VulnerabilityAddInput",
+}
+
+
+def exact(**fields: str) -> dict[str, Any]:
+    """Exact-match filter. Never pass raw names to `search`; long names fail."""
+    return {
+        "mode": "and",
+        "filters": [
+            {"key": k, "values": [v], "operator": "eq", "mode": "or"} for k, v in fields.items()
+        ],
+        "filterGroups": [],
+    }
+
 
 class OpenCTI:
     def __init__(self) -> None:
@@ -260,7 +284,7 @@ class OpenCTI:
                 "Content-Type": "application/json",
             }
         )
-        self.cache: dict[str, str] = {}
+        self.cache: dict[str, Any] = {}
 
     def gql(self, query: str, variables: dict | None = None) -> dict:
         payload = {"query": query, "variables": variables or {}}
@@ -271,55 +295,38 @@ class OpenCTI:
             raise RuntimeError(f"GraphQL errors: {body['errors']}")
         return body.get("data") or {}
 
-    def cached(self, key: str, factory) -> str | None:
-        if key in self.cache:
-            return self.cache[key]
-        value = factory()
-        if value:
-            self.cache[key] = value
-        return value
+    def cached(self, key: str, factory):
+        if key not in self.cache:
+            self.cache[key] = factory()
+        return self.cache[key]
 
+    def nodes(self, field: str, selection: str, filters: dict | None = None,
+              first: int = 10, extra: str = "") -> list[dict]:
+        query = (
+            f"query($filters: FilterGroup, $first: Int) {{ {field}(filters: $filters, "
+            f"first: $first{', ' + extra if extra else ''}) {{ edges {{ node {{ {selection} }} }} }} }}"
+        )
+        data = self.gql(query, {"filters": filters, "first": first})
+        return [e["node"] for e in ((data.get(field) or {}).get("edges") or []) if e.get("node")]
 
-def first_edge(data: dict, field: str) -> dict | None:
-    edges = ((data.get(field) or {}).get("edges") or [])
-    if not edges:
-        return None
-    return edges[0].get("node")
+    def add(self, kind: str, payload: dict[str, Any]) -> str:
+        data = self.gql(
+            f"mutation($input: {MUTATIONS[kind]}!) {{ {kind}Add(input: $input) {{ id }} }}",
+            {"input": payload},
+        )
+        node_id = (data.get(f"{kind}Add") or {}).get("id")
+        if not node_id:
+            raise RuntimeError(f"{kind}Add returned no id")
+        return node_id
 
 
 def ensure_label(octi: OpenCTI, value: str, color: str = "#e11d48") -> str | None:
     def _lookup() -> str | None:
-        data = octi.gql(
-            """
-            query($filters: FilterGroup) {
-              labels(filters: $filters, first: 5) {
-                edges { node { id value } }
-              }
-            }
-            """,
-            {
-                "filters": {
-                    "mode": "and",
-                    "filters": [
-                        {"key": "value", "values": [value], "operator": "eq", "mode": "or"}
-                    ],
-                    "filterGroups": [],
-                }
-            },
-        )
-        node = first_edge(data, "labels")
-        if node and node.get("value") == value:
-            return node["id"]
+        for node in octi.nodes("labels", "id value", exact(value=value)):
+            if (node.get("value") or "").lower() == value.lower():
+                return node["id"]
         try:
-            created = octi.gql(
-                """
-                mutation($input: LabelAddInput!) {
-                  labelAdd(input: $input) { id value }
-                }
-                """,
-                {"input": {"value": value, "color": color}},
-            )
-            return (created.get("labelAdd") or {}).get("id")
+            return octi.add("label", {"value": value, "color": color})
         except Exception as exc:
             LOG.warning("label %s unavailable: %s", value, exc)
             return None
@@ -327,105 +334,41 @@ def ensure_label(octi: OpenCTI, value: str, color: str = "#e11d48") -> str | Non
     return octi.cached(f"label:{value}", _lookup)
 
 
-def find_by_external_id(octi: OpenCTI, source_name: str, external_id: str) -> str | None:
-    data = octi.gql(
-        """
-        query($filters: FilterGroup) {
-          externalReferences(filters: $filters, first: 1) {
-            edges { node { id } }
-          }
-        }
-        """,
-        {
-            "filters": {
-                "mode": "and",
-                "filters": [
-                    {
-                        "key": "source_name",
-                        "values": [source_name],
-                        "operator": "eq",
-                        "mode": "or",
-                    },
-                    {
-                        "key": "external_id",
-                        "values": [external_id],
-                        "operator": "eq",
-                        "mode": "or",
-                    },
-                ],
-                "filterGroups": [],
-            }
-        },
-    )
-    node = first_edge(data, "externalReferences")
-    return node.get("id") if node else None
-
-
 def add_external_ref(
-    octi: OpenCTI,
-    *,
-    source_name: str,
-    external_id: str,
-    url: str | None,
-    description: str,
-) -> str | None:
-    existing = find_by_external_id(octi, source_name, external_id)
-    if existing:
-        return existing
-    data = octi.gql(
-        """
-        mutation($input: ExternalReferenceAddInput!) {
-          externalReferenceAdd(input: $input) { id }
-        }
-        """,
+    octi: OpenCTI, *, source_name: str, external_id: str, url: str | None, description: str
+) -> str:
+    found = octi.nodes(
+        "externalReferences", "id", exact(source_name=source_name, external_id=external_id), first=1
+    )
+    if found:
+        return found[0]["id"]
+    return octi.add(
+        "externalReference",
         {
-            "input": {
-                "source_name": source_name,
-                "external_id": external_id,
-                "url": url,
-                "description": description[:500],
-            }
+            "source_name": source_name,
+            "external_id": external_id,
+            "url": url,
+            "description": description[:500],
         },
     )
-    return (data.get("externalReferenceAdd") or {}).get("id")
+
+
+def is_unknown(name: str | None) -> bool:
+    return (name or "").strip().lower() in {"", "unknown", "unknown victim", "undisclosed", "undeclared"}
 
 
 def ensure_organization(octi: OpenCTI, name: str, description: str) -> str | None:
-    clean = (name or "").strip()
-    if not clean or clean.lower() in {"unknown", "undisclosed"}:
+    clean = (name or "").strip()[:256]
+    if is_unknown(clean):
         return None
 
-    def _lookup() -> str | None:
-        data = octi.gql(
-            """
-            query($search: String) {
-              identities(search: $search, first: 8, types: ["Organization"]) {
-                edges { node { id name entity_type } }
-              }
-            }
-            """,
-            {"search": clean},
-        )
-        for edge in ((data.get("identities") or {}).get("edges") or []):
-            node = edge.get("node") or {}
+    def _lookup() -> str:
+        for node in octi.nodes("identities", "id name", exact(name=clean), extra='types: ["Organization"]'):
             if (node.get("name") or "").lower() == clean.lower():
-                return node.get("id")
-        created = octi.gql(
-            """
-            mutation($input: IdentityAddInput!) {
-              identityAdd(input: $input) { id name }
-            }
-            """,
-            {
-                "input": {
-                    "type": "Organization",
-                    "name": clean[:256],
-                    "description": description[:1000],
-                    "update": True,
-                }
-            },
+                return node["id"]
+        return octi.add(
+            "identity", {"type": "Organization", "name": clean, "description": description[:1000]}
         )
-        return (created.get("identityAdd") or {}).get("id")
 
     return octi.cached(f"org:{clean.lower()}", _lookup)
 
@@ -436,503 +379,512 @@ def ensure_domain(octi: OpenCTI, domain: str) -> str | None:
         return None
 
     def _lookup() -> str | None:
-        data = octi.gql(
-            """
-            query($filters: FilterGroup) {
-              stixCyberObservables(filters: $filters, first: 3) {
-                edges { node { id observable_value } }
-              }
-            }
-            """,
-            {
-                "filters": {
-                    "mode": "and",
-                    "filters": [
-                        {"key": "value", "values": [value], "operator": "eq", "mode": "or"},
-                        {
-                            "key": "entity_type",
-                            "values": ["Domain-Name"],
-                            "operator": "eq",
-                            "mode": "or",
-                        },
-                    ],
-                    "filterGroups": [],
-                }
-            },
+        found = octi.nodes(
+            "stixCyberObservables", "id", exact(value=value, entity_type="Domain-Name"), first=1
         )
-        node = first_edge(data, "stixCyberObservables")
-        if node:
-            return node.get("id")
+        if found:
+            return found[0]["id"]
         created = octi.gql(
             """
-            mutation($type: String!, $DomainName: DomainNameAddInput, $update: Boolean) {
-              stixCyberObservableAdd(
-                type: $type
-                DomainName: $DomainName
-                update: $update
-              ) { id }
+            mutation($type: String!, $DomainName: DomainNameAddInput) {
+              stixCyberObservableAdd(type: $type, DomainName: $DomainName) { id }
             }
             """,
-            {"type": "Domain-Name", "DomainName": {"value": value}, "update": True},
+            {"type": "Domain-Name", "DomainName": {"value": value}},
         )
         return (created.get("stixCyberObservableAdd") or {}).get("id")
 
     return octi.cached(f"domain:{value}", _lookup)
 
 
-def find_country(octi: OpenCTI, name: str | None) -> str | None:
+def load_countries(octi: OpenCTI) -> dict[str, dict]:
+    """Index OpenCTI countries by ISO code alias and by name."""
+    def _load() -> dict[str, dict]:
+        index: dict[str, dict] = {}
+        for node in octi.nodes("locations", "id name x_opencti_aliases", first=500,
+                               extra='types: ["Country"]'):
+            for key in [node.get("name"), *(node.get("x_opencti_aliases") or [])]:
+                if key:
+                    index[key.lower()] = node
+        return index
+
+    return octi.cached("countries", _load)
+
+
+def actor_key(name: str) -> str:
+    text = re.sub(r"\s*\(.*?\)", " ", name.lower()).strip()
+    text = re.sub(r"\s+(ransomware\s+|hacking\s+|hacker\s+)?(group|gang|team|collective)$", "", text)
+    text = re.sub(r"\s+ransomware$", "", text)
+    key = re.sub(r"[^a-z0-9]", "", text).replace("0", "o")
+    key = re.sub(r"^lockbit\d*$", "lockbit", key)
+    return {"handalahack": "handala"}.get(key, key)
+
+
+def load_groups(octi: OpenCTI) -> dict[str, str]:
+    def _load() -> dict[str, str]:
+        groups = octi.nodes("intrusionSets", "id name aliases", first=2000)
+        index: dict[str, str] = {}
+        for g in groups:
+            for alias in g.get("aliases") or []:
+                index.setdefault(actor_key(alias), g["id"])
+        for g in groups:
+            index[actor_key(g["name"])] = g["id"]
+        index.pop("", None)
+        return index
+
+    return octi.cached("groups", _load)
+
+
+def resolve_actor(octi: OpenCTI, event: dict[str, Any]) -> str | None:
+    name = event.get("actor")
     if not name:
         return None
-
-    def _lookup() -> str | None:
-        data = octi.gql(
-            """
-            query($search: String) {
-              locations(search: $search, first: 8, types: ["Country"]) {
-                edges { node { id name entity_type } }
-              }
-            }
-            """,
-            {"search": name},
-        )
-        for edge in ((data.get("locations") or {}).get("edges") or []):
-            node = edge.get("node") or {}
-            if (node.get("name") or "").lower() == name.lower():
-                return node.get("id")
+    groups = load_groups(octi)
+    key = actor_key(name)
+    if key in groups:
+        return groups[key]
+    if not key or not event.get("actor_is_group"):
         return None
+    clean = re.sub(r"\s+(ransomware\s+)?(group|gang)$", "", name, flags=re.I).strip() or name
+    if "(" in clean or len(clean) < 3:
+        return None
+    groups[key] = octi.add(
+        "intrusionSet",
+        {
+            "name": clean[:128],
+            "description": "Named as a threat actor in public VCDB breach reporting. Not independently verified.",
+            "confidence": 50,
+        },
+    )
+    return groups[key]
 
-    return octi.cached(f"country:{name.lower()}", _lookup)
+
+def ensure_vulnerability(octi: OpenCTI, cve: str) -> str:
+    def _lookup() -> str:
+        found = octi.nodes("vulnerabilities", "id name", exact(name=cve), first=1)
+        return found[0]["id"] if found else octi.add("vulnerability", {"name": cve})
+
+    return octi.cached(f"cve:{cve}", _lookup)
 
 
-def find_attack_pattern(octi: OpenCTI, mitre_id: str) -> str | None:
-    def _lookup() -> str | None:
-        data = octi.gql(
-            """
-            query($filters: FilterGroup) {
-              attackPatterns(filters: $filters, first: 3) {
-                edges { node { id name x_mitre_id } }
-              }
-            }
-            """,
-            {
-                "filters": {
-                    "mode": "and",
-                    "filters": [
-                        {
-                            "key": "x_mitre_id",
-                            "values": [mitre_id],
-                            "operator": "eq",
-                            "mode": "or",
-                        }
-                    ],
-                    "filterGroups": [],
-                }
-            },
-        )
-        node = first_edge(data, "attackPatterns")
-        return node.get("id") if node else None
+def find_attack_pattern(octi: OpenCTI, mitre_id: str) -> dict | None:
+    def _lookup() -> dict | None:
+        found = octi.nodes("attackPatterns", "id name x_mitre_id", exact(x_mitre_id=mitre_id), first=1)
+        return found[0] if found else None
 
     return octi.cached(f"attack:{mitre_id}", _lookup)
 
 
 def add_relationship(
-    octi: OpenCTI, from_id: str, to_id: str, relationship_type: str
-) -> None:
+    octi: OpenCTI, from_id: str, to_id: str | None, relationship_type: str, description: str | None = None
+) -> str | None:
     if not from_id or not to_id or from_id == to_id:
-        return
+        return None
+    payload = {"fromId": from_id, "toId": to_id, "relationship_type": relationship_type, "update": True}
+    if description:
+        payload["description"] = description
     try:
-        octi.gql(
-            """
-            mutation($input: StixCoreRelationshipAddInput!) {
-              stixCoreRelationshipAdd(input: $input) { id }
-            }
-            """,
-            {
-                "input": {
-                    "fromId": from_id,
-                    "toId": to_id,
-                    "relationship_type": relationship_type,
-                    "update": True,
-                }
-            },
-        )
+        return octi.add("stixCoreRelationship", payload)
+    except requests.RequestException:
+        raise
     except Exception as exc:
-        LOG.debug("relationship %s skipped: %s", relationship_type, exc)
+        LOG.warning("relationship %s skipped: %s", relationship_type, exc)
+        return None
 
 
-def find_incident_by_name(octi: OpenCTI, name: str) -> str | None:
-    data = octi.gql(
-        """
-        query($search: String) {
-          incidents(search: $search, first: 8) {
-            edges { node { id name } }
-          }
-        }
-        """,
-        {"search": name},
-    )
-    for edge in ((data.get("incidents") or {}).get("edges") or []):
-        node = edge.get("node") or {}
-        if node.get("name") == name:
-            return node.get("id")
-    return None
+def optional(label: str, fn):
+    try:
+        return fn()
+    except requests.RequestException:
+        raise
+    except Exception as exc:
+        LOG.warning("%s skipped: %s", label, exc)
+        return None
 
 
 def upsert_incident(octi: OpenCTI, payload: dict[str, Any]) -> str:
-    existing = find_incident_by_name(octi, payload["name"])
     body = {**payload, "update": True}
+    # Reuse `created` of an earlier import so OpenCTI updates it instead of duplicating.
+    for node in octi.nodes("incidents", "id name created", exact(name=payload["name"])):
+        if node.get("name") == payload["name"] and node.get("created"):
+            body["created"] = node["created"]
+            break
     try:
-        data = octi.gql(
-            """
-            mutation($input: IncidentAddInput!) {
-              incidentAdd(input: $input) { id name }
-            }
-            """,
-            {"input": body},
-        )
-    except Exception:
+        return octi.add("incident", body)
+    except RuntimeError:
         body.pop("incident_type", None)
         body.pop("severity", None)
-        data = octi.gql(
-            """
-            mutation($input: IncidentAddInput!) {
-              incidentAdd(input: $input) { id name }
-            }
-            """,
-            {"input": body},
-        )
-    incident_id = (data.get("incidentAdd") or {}).get("id") or existing
-    if not incident_id:
-        raise RuntimeError(f"incidentAdd failed for {payload['name']}")
-    return incident_id
-
-
-def upsert_report(octi: OpenCTI, payload: dict[str, Any]) -> str:
-    data = octi.gql(
-        """
-        mutation($input: ReportAddInput!) {
-          reportAdd(input: $input) { id name }
-        }
-        """,
-        {"input": {**payload, "update": True}},
-    )
-    report_id = (data.get("reportAdd") or {}).get("id")
-    if not report_id:
-        raise RuntimeError(f"reportAdd failed for {payload['name']}")
-    return report_id
+        return octi.add("incident", body)
 
 
 # ---------- Normalize sources ----------
 
 
-def vcdb_varieties(incident: dict[str, Any]) -> list[str]:
-    action = incident.get("action") or {}
-    varieties: list[str] = []
-    for key in ("hacking", "malware", "social", "misuse", "physical", "error"):
-        block = action.get(key) or {}
-        for item in block.get("variety") or []:
-            if item and item not in varieties:
-                varieties.append(str(item))
-    return varieties
+def as_list(value: Any) -> list:
+    if value in (None, ""):
+        return []
+    return value if isinstance(value, list) else [value]
 
 
-def vcdb_data_classes(incident: dict[str, Any]) -> list[str]:
-    attr = incident.get("attribute") or {}
-    classes: list[str] = []
-    for group in attr.values():
-        if not isinstance(group, dict):
-            continue
-        data = group.get("data") or group.get("data_disclosure") or {}
-        if isinstance(data, dict):
-            for item in data.get("variety") or []:
-                if item and item not in classes:
-                    classes.append(str(item))
-    return classes
+def known(values: Any) -> list[str]:
+    return [str(v) for v in as_list(values) if v and str(v).lower() != "unknown"]
 
 
-def vcdb_actor_name(incident: dict[str, Any]) -> str | None:
-    actor = incident.get("actor") or {}
-    for key in ("external", "internal", "partner"):
-        names = (actor.get(key) or {}).get("name") or []
-        if isinstance(names, str):
-            names = [names]
-        for name in names:
-            clean = str(name).strip()
-            if clean and clean.lower() not in {"unknown", "undeclared"}:
-                return clean
-    return None
+def blocks(section: Any) -> list[tuple[str, dict]]:
+    return [(k, v) for k, v in (section or {}).items() if isinstance(v, dict)]
+
+
+def to_int(value: Any) -> int | None:
+    try:
+        return int(value) or None
+    except (TypeError, ValueError):
+        return None
 
 
 def vcdb_date(incident: dict[str, Any]) -> str:
-    timeline = (incident.get("timeline") or {}).get("incident") or {}
-    year = timeline.get("year") or 1970
-    month = timeline.get("month") or 1
-    day = timeline.get("day") or 1
+    t = (incident.get("timeline") or {}).get("incident") or {}
+    year = to_int(t.get("year")) or 1970
+    month = min(max(to_int(t.get("month")) or 1, 1), 12)
+    day = to_int(t.get("day")) or 1
     try:
-        return f"{int(year):04d}-{int(month):02d}-{int(day):02d}T00:00:00.000Z"
-    except (TypeError, ValueError):
-        return "1970-01-01T00:00:00.000Z"
+        d = datetime(year, month, day)
+    except ValueError:
+        d = datetime(year, month, 1)
+    return d.strftime("%Y-%m-%dT00:00:00.000Z")
+
+
+def titled(title: str, year: str) -> str:
+    return title if re.search(rf"\(.*{year}.*\)$", title) else f"{title} ({year})"
 
 
 def knowledge_markdown(event: dict[str, Any]) -> str:
-    techniques = ", ".join(event.get("attack_ids") or []) or "Not mapped from public coding"
-    varieties = ", ".join(event.get("varieties") or []) or "Unknown"
-    data_classes = ", ".join(event.get("data_classes") or []) or "Not stated"
-    lines = [
-        f"# {event['title']}",
-        "",
-        "## What happened",
-        event.get("summary") or "No public narrative was provided.",
-        "",
-        "## Victim and context",
-        f"- Organization: {event.get('victim') or 'Unknown'}",
-        f"- Country: {event.get('country') or 'Unknown'}",
-        f"- Sector: {event.get('sector') or 'Unknown'}",
-        f"- Domain: {event.get('domain') or 'n/a'}",
-        f"- Records / people affected: {event.get('records') or 'Unknown'}",
-        f"- Date: {event.get('date', '')[:10]}",
-        "",
-        "## Techniques and methods",
-        f"- Public coding: {varieties}",
-        f"- ATT&CK mapping: {techniques}",
-        f"- Mapping note: {event.get('mapping_note')}",
-        "",
-        "## Data exposed",
-        data_classes,
-        "",
-        "## How to use this as knowledge",
-        "- Open the Incident and follow `uses` links to ATT&CK techniques.",
-        "- Compare victims that share the same technique, sector, or data class.",
-        "- Use Reports as the narrative record; Incidents are the event objects.",
-        "",
-        "## Sources",
-        f"- Catalog: {event.get('source_name')}",
-        f"- Reference: {event.get('source_url') or 'n/a'}",
-    ]
-    if event.get("actor"):
-        lines.insert(12, f"- Reported actor: {event['actor']}")
+    def row(label: str, value: Any) -> list[str]:
+        if isinstance(value, list):
+            value = ", ".join(value)
+        return [f"- **{label}:** {value}"] if value else []
+
+    names = event.get("attack_names") or {}
+    techniques = [f"{t} {names.get(t, '')}".strip() for t in event.get("attack_ids") or []]
+    records = event.get("records")
+    lines = ["## What happened", event.get("summary") or "No public narrative was provided.", ""]
+    lines += ["## Victim and context"]
+    lines += row("Organization", event.get("victim") or "Unknown")
+    lines += row("Country", event.get("country") or "Unknown")
+    lines += row("Sector", event.get("sector"))
+    lines += row("Domain", event.get("domain"))
+    lines += row("Date", event.get("date", "")[:10])
+    lines += row("Records / people affected", f"{records:,}" if records else "Unknown")
+    lines += ["", "## Attack details"]
+    lines += row("Reported actor", event.get("actor_text") or event.get("actor") or "Unknown")
+    lines += row("Actor type", event.get("actor_types"))
+    lines += row("Motive", event.get("motives"))
+    lines += row("Methods", event.get("varieties") or "Not disclosed")
+    lines += row("Access vector", event.get("vectors"))
+    lines += row("Actions taken", event.get("results"))
+    lines += row("Affected assets", event.get("assets"))
+    lines += row("Vulnerabilities", event.get("cves"))
+    lines += row("ATT&CK (approximate mapping)", techniques or "No technique could be mapped")
+    lines += row("Discovered by", event.get("discovery"))
+    if event.get("details"):
+        lines += row("Technical notes", event["details"])
+    if len(event.get("chain") or []) > 1:
+        lines += ["", "## Attack sequence"]
+        lines += [f"{i}. {step}" for i, step in enumerate(event["chain"], 1)]
+    lines += ["", "## Data exposed"]
+    lines += row("Data types", event.get("data_classes") or "Not stated")
+    lines += row("Disclosure confirmed", event.get("disclosure"))
+    lines += ["", "## Sources"]
+    if event["key"].startswith("hibp:"):
+        lines.append(f"- Source: [Have I Been Pwned]({event['source_url']}), CC BY 4.0")
+    else:
+        lines.append(f"- Source: [VERIS Community Database]({event['source_url']})")
+    if event.get("disclosure_url"):
+        lines.append(f"- [Public reporting]({event['disclosure_url']})")
+    if event.get("credit"):
+        lines.append(f"- Data credit listed by HIBP: {event['credit']}")
     return "\n".join(lines)
 
 
 def normalize_hibp(item: dict[str, Any]) -> dict[str, Any]:
-    title = item.get("Title") or item.get("Name") or "Unknown breach"
+    title = (item.get("Title") or item.get("Name") or "Unknown breach").strip()
+    name = item.get("Name") or title
     date = iso_date(item.get("BreachDate"), item.get("AddedDate"))
     description = strip_html(item.get("Description") or "")
-    attack_ids = attack_ids_from_text(description)
-    pwn = item.get("PwnCount")
-    try:
-        records = int(pwn) if pwn is not None else None
-    except (TypeError, ValueError):
-        records = None
-    name = item.get("Name") or title
+    stealer = bool(item.get("IsStealerLog"))
+    aggregate = stealer or bool(item.get("IsMalware"))
+    attack_ids = attack_ids_from_text(f"{title} {description}")
+    if stealer:
+        attack_ids = ["T1056.001"] if not attack_ids else attack_ids
     domain = (item.get("Domain") or "").strip().lower() or None
+    victim = None if aggregate or not domain else re.sub(r"\s*\([^)]*\d{4}[^)]*\)$", "", title)
+    label = titled(title, year_of(date))
     return {
         "key": f"hibp:{name}",
         "source_name": "Have I Been Pwned",
         "external_id": name,
-        "source_url": f"https://haveibeenpwned.com/PwnedWebsites#{name}",
-        "disclosure_url": item.get("DisclosureUrl"),
-        "incident_name": f"HIBP: {title} ({year_of(date)})",
-        "report_name": f"Breach knowledge: {title} ({year_of(date)})",
+        "source_url": f"https://haveibeenpwned.com/Breach/{name}",
+        "disclosure_url": _first_http_url(item.get("DisclosureUrl")),
+        "incident_name": f"HIBP: {label}"[:256],
+        "report_name": f"Breach knowledge: {label}"[:256],
         "title": title,
         "summary": description,
         "date": date,
-        "victim": title,
+        "victim": victim,
         "domain": domain,
-        "country": None,
-        "sector": None,
-        "records": records,
+        "records": to_int(item.get("PwnCount")),
         "data_classes": item.get("DataClasses") or [],
-        "varieties": ["Public breach catalog"],
+        "varieties": ["Stealer logs"] if stealer else [],
         "attack_ids": attack_ids,
-        "mapping_note": (
-            "Inferred from the public HIBP description when keywords matched; "
-            "HIBP does not publish VERIS technique coding."
-            if attack_ids
-            else "HIBP catalog entries rarely name the intrusion method."
-        ),
-        "actor": item.get("Attribution"),
+        "cves": sorted(set(re.findall(r"CVE-\d{4}-\d{4,}", description))),
+        "credit": item.get("Attribution"),
+        "incident_type": "ransomware" if "T1486" in attack_ids else "data-leak",
         "confidence": 80 if item.get("IsVerified") else 55,
         "labels": ["data-breach", "hibp"],
-        "verified": bool(item.get("IsVerified")),
     }
 
 
+def _dedupe(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
 def normalize_vcdb(item: dict[str, Any]) -> dict[str, Any]:
-    incident_id = str(item.get("incident_id") or item.get("plus", {}).get("master_id") or "")
-    victim = ((item.get("victim") or {}).get("victim_id") or "Unknown victim").strip()
+    plus = item.get("plus") or {}
+    incident_id = str(item.get("incident_id"))
+    vb = item.get("victim") or {}
+    victim = (vb.get("victim_id") or "").strip()
+    if is_unknown(victim):
+        victim = ""
     date = vcdb_date(item)
     summary = (item.get("summary") or "").strip()
-    varieties = vcdb_varieties(item)
-    attack_ids = attack_ids_from_veris(varieties)
-    countries = (item.get("victim") or {}).get("country") or []
-    if isinstance(countries, str):
-        countries = [countries]
-    iso = countries[0] if countries else None
-    industry = (item.get("victim") or {}).get("industry")
+
+    action = item.get("action") or {}
+    methods, vectors, results, notes, cves = [], [], [], [], []
+    for category, block in blocks(action):
+        varieties = known(block.get("variety"))
+        methods.append(f"{category} ({'/'.join(varieties)})" if varieties else category)
+        vectors += [v for v in known(block.get("vector")) if v != "Other"]
+        results += known(block.get("result"))
+        notes += known(block.get("notes"))
+        cves += re.findall(r"CVE-\d{4}-\d{4,}", " ".join(map(str, as_list(block.get("cve")))).upper())
+
+    actor_types, motives, actor_names = [], [], []
+    for category, block in blocks(item.get("actor")):
+        actor_types += [f"{category}: {v}" for v in known(block.get("variety"))] or [category]
+        motives += known(block.get("motive"))
+        actor_names += [n for n in known(block.get("name")) if not is_unknown(n)]
+    external = (item.get("actor") or {}).get("external") or {}
+    external_names = [n.strip() for n in known(external.get("name")) if not n.strip().isdigit()]
+    actor = external_names[0] if external_names else None
+
+    conf = (item.get("attribute") or {}).get("confidentiality") or {}
+    data_rows = [d for d in as_list(conf.get("data")) if isinstance(d, dict)]
+    records = to_int(conf.get("data_total")) or max(
+        [to_int(d.get("amount")) or 0 for d in data_rows] or [0]
+    ) or None
+
+    discovery = [
+        v for _, b in blocks(item.get("discovery_method")) for v in known(b.get("variety"))
+    ]
+    assets = [
+        re.sub(r"^[A-Z] - ", "", str(a.get("variety")))
+        for a in as_list((item.get("asset") or {}).get("assets"))
+        if isinstance(a, dict) and a.get("variety") and not str(a.get("variety")).endswith("Unknown")
+    ]
+    chain = [
+        str(s["summary"]).strip() for s in as_list(plus.get("event_chain"))
+        if isinstance(s, dict) and s.get("summary")
+    ]
+
+    countries = [c for c in known(vb.get("country")) if len(c) == 2]
+    iso = countries[0].upper() if countries else None
+    issue = str(plus.get("github") or "")
+    label = titled(victim, year_of(date)) if victim else f"Unknown victim ({date[:10]}) #{incident_id[:6]}"
+
+    all_varieties = [v for _, b in blocks(action) for v in known(b.get("variety"))]
+    if "Ransomware" in all_varieties:
+        incident_type = "ransomware"
+    elif set(action) <= {"error"}:
+        incident_type = "data-leak"
+    else:
+        incident_type = "compromise"
+
     return {
         "key": f"vcdb:{incident_id}",
         "source_name": "VCDB",
         "external_id": incident_id,
         "source_url": (
-            f"https://github.com/vz-risk/VCDB/blob/master/data/json/validated/{incident_id}.json"
-            if incident_id
-            else "https://github.com/vz-risk/VCDB"
+            f"https://github.com/vz-risk/VCDB/issues/{issue}" if issue.isdigit()
+            else f"https://github.com/vz-risk/VCDB/blob/master/data/json/validated/{incident_id}.json"
         ),
         "disclosure_url": _first_http_url(item.get("reference")),
-        "incident_name": f"VCDB: {victim} ({year_of(date)})",
-        "report_name": f"Breach knowledge: {victim} ({year_of(date)}) [VCDB]",
-        "title": victim,
-        "summary": summary or f"Public VERIS-coded incident involving {victim}.",
+        "incident_name": f"VCDB: {label}"[:256],
+        "report_name": f"Breach knowledge: {label} [VCDB]"[:256],
+        "title": victim or "Unknown victim",
+        "summary": summary or f"Public VERIS-coded incident involving {victim or 'an unnamed victim'}.",
         "date": date,
-        "victim": victim,
-        "domain": None,
-        "country": country_name(str(iso) if iso else None),
-        "sector": sector_from_naics(str(industry) if industry else None),
-        "records": None,
-        "data_classes": vcdb_data_classes(item),
-        "varieties": varieties,
-        "attack_ids": attack_ids,
-        "mapping_note": "Mapped from VERIS action varieties to MITRE ATT&CK where a stable mapping exists.",
-        "actor": vcdb_actor_name(item),
-        "confidence": 70,
+        "victim": victim or None,
+        "country_code": iso,
+        "country": country_name(iso) or iso,
+        "sector": sector_from_naics(str(vb.get("industry") or "")),
+        "records": records,
+        "data_classes": _dedupe([v for d in data_rows for v in known(d.get("variety"))]),
+        "disclosure": conf.get("data_disclosure"),
+        "varieties": methods,
+        "vectors": _dedupe(vectors),
+        "results": _dedupe(results),
+        "assets": _dedupe(assets),
+        "details": " ".join(_dedupe(notes))[:1500],
+        "chain": chain[:10],
+        "discovery": _dedupe(discovery),
+        "cves": _dedupe(cves),
+        "attack_ids": attack_ids_from_veris(action),
+        "actor": actor,
+        "actor_text": ", ".join(actor_names),
+        "actor_is_group": "Organized crime" in as_list(external.get("variety")),
+        "actor_types": actor_types,
+        "motives": _dedupe(motives),
+        "incident_type": incident_type,
+        # OpenCTI only updates an existing object at equal or higher confidence;
+        # earlier imports used 70.
+        "confidence": 80 if item.get("confidence") == "High" else 70,
         "labels": ["data-breach", "vcdb"],
-        "verified": True,
     }
+
+
+def disambiguate(events: list[dict[str, Any]]) -> None:
+    """Give distinct names to different events that share a victim and year."""
+    seen: set[str] = set()
+    for event in sorted(events, key=lambda e: (e["date"], e["key"])):
+        name = event["incident_name"].lower()
+        if name in seen:
+            tag = f" {event['date'][:10]} #{event['external_id'][:6]}"
+            event["incident_name"] += tag
+            event["report_name"] += tag
+        seen.add(name)
 
 
 # ---------- Import ----------
 
+LABEL_COLORS = {
+    "data-breach": "#e11d48", "hibp": "#7c3aed", "vcdb": "#0369a1",
+    "sector": "#0ea5e9", "data": "#d97706",
+}
+
 
 def labels_for_event(octi: OpenCTI, event: dict[str, Any]) -> list[str]:
-    colors = {
-        "data-breach": "#e11d48",
-        "hibp": "#7c3aed",
-        "vcdb": "#0369a1",
-    }
-    ids: list[str] = []
-    for value in event.get("labels") or ["data-breach"]:
-        lid = ensure_label(octi, value, colors.get(value, "#64748b"))
-        if lid:
-            ids.append(lid)
+    values = list(event["labels"])
     if event.get("sector"):
-        sid = ensure_label(octi, f"sector:{event['sector']}", "#0ea5e9")
-        if sid:
-            ids.append(sid)
-    return ids
+        values.append(f"sector:{event['sector']}")
+    values += [f"data:{d}" for d in data_labels(event.get("data_classes") or [])]
+    ids = [ensure_label(octi, v, LABEL_COLORS.get(v.split(":")[0], "#64748b")) for v in values]
+    return [i for i in ids if i]
 
 
 def import_event(octi: OpenCTI, event: dict[str, Any]) -> None:
+    event = dict(event)
     label_ids = labels_for_event(octi, event)
-    ext_id = add_external_ref(
-        octi,
-        source_name=event["source_name"],
-        external_id=event["external_id"],
-        url=event.get("source_url"),
-        description=event["incident_name"],
-    )
-    extra_refs = [ext_id] if ext_id else []
+    refs = [add_external_ref(
+        octi, source_name=event["source_name"], external_id=event["external_id"],
+        url=event["source_url"], description=event["incident_name"],
+    )]
     if event.get("disclosure_url"):
-        disc = add_external_ref(
-            octi,
-            source_name=f"{event['source_name']}-disclosure",
-            external_id=event["external_id"],
-            url=event.get("disclosure_url"),
-            description=f"Public disclosure for {event['title']}",
-        )
+        disc = optional("disclosure link", lambda: add_external_ref(
+            octi, source_name=f"{event['source_name']}-disclosure", external_id=event["external_id"],
+            url=event["disclosure_url"], description=f"Public disclosure for {event['title']}",
+        ))
         if disc:
-            extra_refs.append(disc)
+            refs.append(disc)
 
-    all_labels = [x for x in label_ids if x]
+    code = (event.get("country_code") or "").lower()
+    country = load_countries(octi).get(code) if code else None
+    if country:
+        event["country"] = country["name"]
+    patterns = [p for t in event.get("attack_ids") or [] if (p := find_attack_pattern(octi, t))]
+    event["attack_names"] = {p["x_mitre_id"]: p["name"] for p in patterns}
 
-    severity = severity_from_count(event.get("records"))
-    incident_id = upsert_incident(
-        octi,
-        {
-            "name": event["incident_name"][:256],
-            "description": event.get("summary") or event["title"],
-            "first_seen": event["date"],
-            "last_seen": event["date"],
-            "confidence": event.get("confidence") or 60,
-            "incident_type": "compromise",
-            "severity": severity,
-            "source": event["source_name"],
-            "x_opencti_score": score_from_severity(severity),
-            "objectLabel": all_labels,
-            "externalReferences": extra_refs,
-        },
-    )
+    card = knowledge_markdown(event)
+    payload = {
+        "name": event["incident_name"],
+        "description": card,
+        "first_seen": event["date"],
+        "last_seen": event["date"],
+        "confidence": event["confidence"],
+        "incident_type": event["incident_type"],
+        "source": event["source_name"],
+        "objectLabel": label_ids,
+        "externalReferences": refs,
+    }
+    if event.get("records"):
+        payload["severity"] = severity_from_count(event["records"])
+        payload["x_opencti_score"] = score_from_severity(payload["severity"])
+    incident_id = upsert_incident(octi, payload)
 
-    related_ids = [incident_id]
-    org_id = ensure_organization(
-        octi,
-        event.get("victim") or "",
-        f"Organization named in public breach knowledge: {event['title']}",
-    )
-    if org_id:
-        add_relationship(octi, incident_id, org_id, "targets")
-        related_ids.append(org_id)
+    related = [incident_id]
 
-    country_id = find_country(octi, event.get("country"))
-    if country_id:
-        add_relationship(octi, incident_id, country_id, "targets")
-        related_ids.append(country_id)
+    def link(target: str | None, rel: str, note: str | None = None) -> None:
+        if not target:
+            return
+        related.append(target)
+        rel_id = add_relationship(octi, incident_id, target, rel, note)
+        if rel_id:
+            related.append(rel_id)
 
-    domain_id = ensure_domain(octi, event.get("domain") or "")
-    if domain_id:
-        add_relationship(octi, incident_id, domain_id, "related-to")
-        related_ids.append(domain_id)
+    if event.get("victim"):
+        link(optional("organization", lambda: ensure_organization(
+            octi, event["victim"], f"Organization named in public breach knowledge: {event['title']}"
+        )), "targets")
+    if country:
+        link(country["id"], "targets")
+    if event.get("domain"):
+        link(optional("domain", lambda: ensure_domain(octi, event["domain"])), "related-to")
+    link(optional("actor", lambda: resolve_actor(octi, event)), "attributed-to",
+         "As named in public VCDB reporting.")
+    for cve in event.get("cves") or []:
+        link(optional("vulnerability", lambda c=cve: ensure_vulnerability(octi, c)), "targets")
+    for p in patterns:
+        link(p["id"], "uses", f"Approximate mapping from {event['source_name']} public coding.")
 
-    if event.get("actor"):
-        actor_id = ensure_organization(
-            octi,
-            event["actor"],
-            "Name reported in public breach coverage (treat as unverified attribution).",
-        )
-        if actor_id:
-            add_relationship(octi, incident_id, actor_id, "related-to")
-            related_ids.append(actor_id)
-
-    for attack_id in event.get("attack_ids") or []:
-        pattern_id = find_attack_pattern(octi, attack_id)
-        if pattern_id:
-            add_relationship(octi, incident_id, pattern_id, "uses")
-            related_ids.append(pattern_id)
-
-    report_id = upsert_report(
-        octi,
-        {
-            "name": event["report_name"][:256],
-            "description": (event.get("summary") or event["title"])[:2000],
-            "content": knowledge_markdown(event),
-            "published": event["date"],
-            "report_types": ["threat-report"],
-            "confidence": event.get("confidence") or 60,
-            "objectLabel": all_labels,
-            "externalReferences": extra_refs,
-            "objects": related_ids,
-        },
-    )
-    add_relationship(octi, report_id, incident_id, "related-to")
+    octi.add("report", {
+        "name": event["report_name"],
+        "description": card,
+        "published": event["date"],
+        "report_types": ["threat-report"],
+        "confidence": event["confidence"],
+        "objectLabel": label_ids,
+        "externalReferences": refs,
+        "objects": _dedupe(related),
+        "update": True,
+    })
 
 
 def collect_events() -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
-    # VCDB first: richer technique coding for correlation and learning.
-    if env_bool("BREACH_ENABLE_VCDB", True):
+    for flag, name, fetch, norm in (
+        ("BREACH_ENABLE_VCDB", "VCDB", fetch_vcdb_incidents, normalize_vcdb),
+        ("BREACH_ENABLE_HIBP", "HIBP", fetch_hibp_breaches, normalize_hibp),
+    ):
+        if not env_bool(flag, True):
+            continue
         try:
-            events.extend(normalize_vcdb(item) for item in fetch_vcdb_incidents())
+            items = fetch()
         except Exception as exc:
-            LOG.error("VCDB fetch failed: %s", exc)
-    if env_bool("BREACH_ENABLE_HIBP", True):
-        try:
-            events.extend(normalize_hibp(item) for item in fetch_hibp_breaches())
-        except Exception as exc:
-            LOG.error("HIBP fetch failed: %s", exc)
+            LOG.error("%s fetch failed: %s", name, exc)
+            continue
+        batch = []
+        for item in items:
+            try:
+                batch.append(norm(item))
+            except Exception as exc:
+                LOG.warning("%s record skipped: %s", name, exc)
+        disambiguate(batch)
+        events += batch
+    # Newest first across both sources.
+    events.sort(key=lambda e: e["date"], reverse=True)
     return events
 
 
-def run_once() -> None:
+def run_once() -> bool:
+    """Return True when more events are waiting and the next batch should follow soon."""
     dry_run = env_bool("BREACH_DRY_RUN", False)
     max_per_run = env_int("BREACH_MAX_PER_RUN", 400)
     events = collect_events()
@@ -940,49 +892,55 @@ def run_once() -> None:
     if dry_run:
         for event in events[:10]:
             LOG.info("DRY %s | techniques=%s", event["incident_name"], event.get("attack_ids"))
+        if events:
+            print(knowledge_markdown(events[0]))
         LOG.info("Dry run complete; no OpenCTI writes")
-        return
+        return False
+    if not events:
+        raise RuntimeError("No breach events could be loaded")
 
     octi = OpenCTI()
     ensure_label(octi, "data-breach", "#e11d48")
+    load_countries(octi)
     state = load_state()
-    imported = set(state.get("imported") or [])
-    created = 0
-    skipped = 0
-    errors = 0
-    for event in events:
+    if state.get("version") != STATE_VERSION:
+        # Re-process events from the earlier format so they gain the missing details.
+        LOG.info("Refreshing %s previously imported events", len(state["imported"]))
+        state = {"imported": [], "version": STATE_VERSION}
+    imported = set(state["imported"])
+    pending = [e for e in events if e["key"] not in imported]
+    skipped = len(events) - len(pending)
+    created = errors = streak = 0
+    paused = float(os.getenv("BREACH_WRITE_PAUSE_SEC", "0.05"))
+    for event in pending:
         if created >= max_per_run:
             break
-        key = event["key"]
-        if key in imported:
-            skipped += 1
-            continue
-        if find_incident_by_name(octi, event["incident_name"]):
-            imported.add(key)
-            skipped += 1
-            continue
         try:
             import_event(octi, event)
-            imported.add(key)
+            imported.add(event["key"])
             created += 1
+            streak = 0
             if created % 25 == 0:
-                state["imported"] = list(imported)
+                state["imported"] = sorted(imported)
                 save_state(state)
                 LOG.info("Progress created=%s skipped=%s", created, skipped)
         except Exception as exc:
             errors += 1
-            LOG.error("Failed %s: %s", key, exc)
-        time.sleep(float(os.getenv("BREACH_WRITE_PAUSE_SEC", "0.05")))
-    state["imported"] = list(imported)
+            streak += 1
+            LOG.error("Failed %s: %s", event["key"], exc)
+            if streak >= 10:
+                LOG.error("Stopping this batch after 10 consecutive failures")
+                break
+        time.sleep(paused)
+    state["imported"] = sorted(imported)
     state["last_run"] = datetime.now(timezone.utc).isoformat()
     save_state(state)
-    LOG.info(
-        "Run complete created=%s skipped=%s errors=%s remaining_cap=%s",
-        created,
-        skipped,
-        errors,
-        max(0, len(events) - skipped - created),
-    )
+    remaining = len(pending) - created
+    LOG.info("Run complete created=%s skipped=%s errors=%s remaining=%s",
+             created, skipped, errors, remaining)
+    if errors and not created:
+        raise RuntimeError("Every event in this batch failed")
+    return created >= max_per_run and remaining > errors
 
 
 def main() -> None:
@@ -990,18 +948,20 @@ def main() -> None:
         level=os.getenv("CONNECTOR_LOG_LEVEL", "info").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
-    # Allow importing mapping when running as script from src/
     once = env_bool("BREACH_RUN_ONCE", False)
     interval = parse_duration_seconds(os.getenv("CONNECTOR_DURATION_PERIOD", "PT12H"))
     while True:
+        wait = interval
         try:
-            run_once()
+            if run_once():
+                wait = min(interval, 300)
         except Exception as exc:
             LOG.exception("Run failed: %s", exc)
+            wait = min(interval, 900)
         if once:
             break
-        LOG.info("Sleeping %s seconds", interval)
-        time.sleep(interval)
+        LOG.info("Sleeping %s seconds", wait)
+        time.sleep(wait)
 
 
 if __name__ == "__main__":
