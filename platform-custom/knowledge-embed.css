@@ -1,118 +1,304 @@
-#cs-knowledge-link .cs-knowledge-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+#cs-knowledge-nav {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
 }
-#cs-knowledge-link .cs-knowledge-label[hidden] {
+#cs-knowledge-link.cs-knowledge-current {
+  background-color: color-mix(in srgb, rgb(66, 202, 255) 10%, transparent);
+}
+#cs-knowledge-link .cs-knowledge-chevron {
+  transition: transform 150ms ease;
+}
+#cs-knowledge-link[aria-expanded="true"] .cs-knowledge-chevron {
+  transform: rotate(180deg);
+}
+#cs-knowledge-sub[hidden],
+#cs-knowledge-link .cs-knowledge-label[hidden],
+#cs-knowledge-link .cs-knowledge-chevron[hidden] {
   display: none;
 }
+html.cs-knowledge-route nav.app-navbar a[href="/dashboard"] {
+  background-color: transparent !important;
+  color: inherit;
+}
 main.cs-knowledge-open {
-  padding-top: 68px;
-  box-sizing: border-box;
+  overflow: hidden !important;
 }
 main.cs-knowledge-open > :not(#cs-knowledge-panel) {
   display: none !important;
 }
 #cs-knowledge-panel {
-  position: static;
-  margin: 0;
-  padding: 8px 0 24px;
-  overflow: visible;
-  background: transparent;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 80px 24px 0;
   color: rgb(242, 242, 243);
-  font: 14px/1.45 "IBM Plex Sans", sans-serif;
+  font: 14.4px/1.5 "IBM Plex Sans", sans-serif;
 }
 #cs-knowledge-panel[hidden] { display: none !important; }
-#cs-knowledge-panel .cs-knowledge-head { padding: 0 24px 8px; }
-#cs-knowledge-panel h2 {
+#cs-knowledge-panel .cs-knowledge-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
   color: rgb(175, 176, 182);
+  font-size: 13px;
 }
-#cs-knowledge-panel .note { color: rgb(175, 176, 182); margin-top: 6px; font-size: 13px; }
-#cs-knowledge-panel .tabs { display: flex; gap: 8px; padding: 8px 24px 0; flex-wrap: wrap; }
-#cs-knowledge-panel .tabs button {
-  background: transparent;
+#cs-knowledge-panel .cs-knowledge-crumb strong {
+  color: rgb(242, 242, 243);
+  font-weight: 600;
+}
+#cs-knowledge-panel .cs-knowledge-note {
+  min-width: 0;
+  margin: 0 0 0 auto;
+  overflow: hidden;
   color: rgb(175, 176, 182);
-  border: 1px solid color(srgb 0.168627 0.309804 0.552941 / 0.28);
+  font-size: 12px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#cs-knowledge-panel .cs-knowledge-toolbar,
+#cs-knowledge-panel .cs-knowledge-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#cs-knowledge-panel .cs-knowledge-toolbar {
+  min-height: 36px;
+  margin-top: 8px;
+}
+#cs-knowledge-panel .cs-knowledge-bar {
+  min-height: 36px;
+  margin: 8px 0 0;
+}
+#cs-knowledge-panel .cs-knowledge-search,
+#cs-knowledge-panel .cs-knowledge-addbox {
+  height: 36px;
+  border: 1px solid transparent;
   border-radius: 4px;
-  padding: 7px 12px;
-  cursor: pointer;
+  background: rgb(19, 33, 62);
+  color: rgb(242, 242, 243);
   font: inherit;
 }
-#cs-knowledge-panel .tabs button.active {
-  color: rgb(13, 23, 43);
-  background: #00d4ff;
-  border-color: #00d4ff;
-  font-weight: 650;
-}
-#cs-knowledge-panel .toolbar {
-  display: flex;
-  gap: 12px;
+#cs-knowledge-panel .cs-knowledge-search {
+  display: inline-flex;
   align-items: center;
-  padding: 14px 24px;
+  gap: 8px;
+  width: 220px;
+  padding: 0 8px;
+  color: rgb(175, 176, 182);
 }
-#cs-knowledge-panel input {
-  flex: 1;
+#cs-knowledge-panel .cs-knowledge-search input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: rgb(242, 242, 243);
+  font: inherit;
+}
+#cs-knowledge-panel .cs-knowledge-addbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 200px;
+  padding: 4px 8px 4px 12px;
+  color: rgb(175, 176, 182);
+}
+#cs-knowledge-panel .cs-knowledge-addbox:focus-within {
+  border-color: rgb(66, 202, 255);
+}
+#cs-knowledge-panel #cs-knowledge-add {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: rgb(242, 242, 243);
+  font: inherit;
+}
+#cs-knowledge-panel #cs-knowledge-add::placeholder {
+  color: rgb(175, 176, 182);
+}
+#cs-knowledge-panel #cs-knowledge-clear,
+#cs-knowledge-panel .cs-knowledge-pager button {
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgb(66, 202, 255);
+  font: inherit;
+  cursor: pointer;
+}
+#cs-knowledge-panel #cs-knowledge-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+}
+#cs-knowledge-panel #cs-knowledge-clear svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+#cs-knowledge-panel .cs-knowledge-pager button {
+  color: rgb(149, 150, 157);
+}
+#cs-knowledge-panel .cs-knowledge-filter {
+  position: relative;
+}
+#cs-knowledge-panel #cs-knowledge-menu {
+  position: absolute;
+  top: 40px;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 4px 0;
+  border-radius: 4px;
+  background: rgb(19, 33, 62);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+#cs-knowledge-panel #cs-knowledge-menu[hidden] { display: none; }
+#cs-knowledge-panel #cs-knowledge-menu button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: rgb(242, 242, 243);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#cs-knowledge-panel #cs-knowledge-menu button:hover {
+  background: rgba(66, 202, 255, 0.08);
+}
+#cs-knowledge-panel #cs-knowledge-menu .cs-knowledge-menu-back {
+  color: rgb(175, 176, 182);
+}
+#cs-knowledge-panel #cs-knowledge-menu input {
+  height: 36px;
+  margin: 4px 8px 8px;
+  border: 0;
+  border-radius: 4px;
+  padding: 0 8px;
   background: rgb(8, 16, 32);
   color: rgb(242, 242, 243);
-  border: 1px solid color(srgb 0.168627 0.309804 0.552941 / 0.28);
-  border-radius: 4px;
-  padding: 9px 12px;
   font: inherit;
 }
-#cs-knowledge-panel .count,
-#cs-knowledge-panel .sub,
-#cs-knowledge-panel .summary,
-#cs-knowledge-panel .empty { color: rgb(175, 176, 182); }
+#cs-knowledge-panel .cs-knowledge-menu-empty {
+  padding: 8px 12px;
+  color: rgb(175, 176, 182);
+}
+#cs-knowledge-panel .cs-knowledge-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#cs-knowledge-panel .cs-knowledge-chips button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgb(255, 255, 255);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#cs-knowledge-panel .cs-knowledge-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: rgb(242, 242, 243);
+  white-space: nowrap;
+}
+#cs-knowledge-panel .cs-knowledge-pager button:disabled,
+#cs-knowledge-panel #cs-knowledge-clear:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 #cs-knowledge-panel #cs-knowledge-table {
+  flex: 1;
+  min-height: 0;
+  margin-top: 16px;
   overflow: auto;
 }
-#cs-knowledge-panel table { width: 100%; border-collapse: collapse; }
-#cs-knowledge-panel th {
+#cs-knowledge-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+#cs-knowledge-panel th,
+#cs-knowledge-panel td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: left;
-  color: rgb(175, 176, 182);
-  font-size: 11px;
-  letter-spacing: .08em;
-  padding: 10px 12px;
-  border-bottom: 1px solid color(srgb 0.168627 0.309804 0.552941 / 0.2);
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgb(242, 242, 243);
+}
+#cs-knowledge-panel th {
   position: sticky;
   top: 0;
-  background: rgb(13, 23, 43);
+  z-index: 1;
+  height: 42px;
+  background: rgb(7, 13, 24);
+  font-size: 14.4px;
+  font-weight: 700;
 }
 #cs-knowledge-panel td {
-  vertical-align: top;
-  padding: 14px 12px;
-  border-bottom: 1px solid color(srgb 0.168627 0.309804 0.552941 / 0.16);
+  height: 49px;
+  font-size: 14.4px;
 }
-#cs-knowledge-panel td:nth-child(5) { white-space: nowrap; }
-#cs-knowledge-panel .title { font-weight: 700; }
-#cs-knowledge-panel .sub { font-size: 12px; margin-top: 2px; }
-#cs-knowledge-panel .summary {
-  margin-top: 6px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  max-width: 640px;
+#cs-knowledge-panel th:first-child,
+#cs-knowledge-panel td:first-child {
+  width: 34%;
 }
-#cs-knowledge-panel .badge {
-  display: inline-block;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  padding: 2px 7px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+#cs-knowledge-panel th:last-child,
+#cs-knowledge-panel td:last-child {
+  width: 190px;
 }
-#cs-knowledge-panel a { color: #9ecbff; text-decoration: none; margin-right: 8px; }
-#cs-knowledge-panel .empty { padding: 28px 24px; }
+#cs-knowledge-panel tbody tr {
+  cursor: pointer;
+}
+#cs-knowledge-panel tbody tr:hover {
+  background: rgba(66, 202, 255, 0.06);
+}
+#cs-knowledge-panel .cs-knowledge-name {
+  font-weight: 400;
+}
+#cs-knowledge-panel .cs-knowledge-empty {
+  padding: 28px 4px;
+  color: rgb(175, 176, 182);
+  font-size: 14px;
+}
+#cs-knowledge-panel .cs-knowledge-links {
+  text-align: right;
+}
+#cs-knowledge-panel .cs-knowledge-links a {
+  margin-right: 10px;
+  color: rgb(158, 203, 255);
+  text-decoration: none;
+}
+#cs-knowledge-panel .cs-knowledge-open {
+  color: rgb(66, 202, 255);
+}
 @media (max-width: 900px) {
-  #cs-knowledge-panel { margin-left: 0; margin-right: 0; }
+  #cs-knowledge-panel .cs-knowledge-pager { margin-left: 0; }
   #cs-knowledge-panel th:nth-child(3),
   #cs-knowledge-panel td:nth-child(3),
   #cs-knowledge-panel th:nth-child(4),

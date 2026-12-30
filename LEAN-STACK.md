@@ -201,7 +201,7 @@ docker compose -f docker-compose.opensearch.yml up -d opencti
 docker compose -f docker-compose.opensearch.yml --profile knowledge up -d --build --no-deps connector-leak-site-claims knowledge-board
 ```
 
-Open `http://SERVER_IP:9080/dashboard/knowledge` (left menu: **Knowledge**).
+Open `http://SERVER_IP:9080/dashboard/knowledge/sanctions` (left menu: **Knowledge**, then a subtitle).
 Home stays the OpenCTI dashboard. See [KNOWLEDGE.md](./KNOWLEDGE.md).
 
 ---

@@ -219,8 +219,8 @@ def patch_text(data: str) -> tuple[str, list[str]]:
 
 
 KNOWLEDGE_TAGS = """
-    <link rel="stylesheet" href="./assets/cyber-sentinel-knowledge.css">
-    <script src="./assets/cyber-sentinel-knowledge.js" defer></script>
+    <link rel="stylesheet" href="/assets/cyber-sentinel-knowledge.css">
+    <script src="/assets/cyber-sentinel-knowledge.js" defer></script>
 """
 
 
@@ -231,6 +231,11 @@ def patch_index_html() -> bool:
     changed = False
     if 'id="cyber-sentinel-nav"' not in html and "</head>" in html:
         html = html.replace("</head>", NAV_CSS + "\n    </head>", 1)
+        changed = True
+    rewritten = html.replace('href="./assets/cyber-sentinel-knowledge.css"', 'href="/assets/cyber-sentinel-knowledge.css"')
+    rewritten = rewritten.replace('src="./assets/cyber-sentinel-knowledge.js"', 'src="/assets/cyber-sentinel-knowledge.js"')
+    if rewritten != html:
+        html = rewritten
         changed = True
     if "cyber-sentinel-knowledge.js" not in html and "</head>" in html:
         html = html.replace("</head>", KNOWLEDGE_TAGS + "    </head>", 1)

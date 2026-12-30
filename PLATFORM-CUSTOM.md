@@ -20,7 +20,7 @@ Hides **Settings → Filigran Experience** from the UI by patching the official
 
 - Removes the **Filigran Experience** left-nav item under Settings
 - Redirects Experience deep-links to **Settings → Parameters**
-- Adds the **Knowledge** page at `/dashboard/knowledge` (Sanctions, Data Breaches, Leak Site Claims)
+- Adds the **Knowledge** menu with Sanctions, Data Breaches, and Leak Site Claims
 - Does **not** unlock Enterprise Edition features (license still required for EE)
 - Backend / connectors / data stay on the stock OpenCTI platform
 
