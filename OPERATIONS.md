@@ -97,11 +97,11 @@ python3 scripts/create_breaches_dashboard.py
 
 ## Knowledge board
 
-Sanctions, Data Breaches, and Leak Site Claims on the OpenCTI dashboard:
+Sanctions, Data Breaches, and Leak Site Claims on the Knowledge page:
 
-`http://SERVER_IP:9080/dashboard`
+`http://SERVER_IP:9080/dashboard/knowledge`
 
-Left menu: **Knowledge**. Guide: [`KNOWLEDGE.md`](./KNOWLEDGE.md)
+Left menu: **Knowledge**. Home stays the OpenCTI dashboard. Guide: [`KNOWLEDGE.md`](./KNOWLEDGE.md)
 
 ```bash
 docker compose -f docker-compose.opensearch.yml build opencti

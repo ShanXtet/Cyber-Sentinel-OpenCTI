@@ -1,11 +1,11 @@
 # Knowledge board
 
-Open the lists on the OpenCTI dashboard:
+Open the lists on the Knowledge page inside OpenCTI:
 
-`http://192.168.11.56:9080/dashboard`
+`http://192.168.11.56:9080/dashboard/knowledge`
 
-The left menu item is **Knowledge**. The lists are drawn on that dashboard
-from OpenCTI records.
+The left menu item is **Knowledge**. Home stays the normal OpenCTI dashboard.
+The lists are read from OpenCTI records.
 
 | Tab | What it shows |
 |---|---|
@@ -30,10 +30,10 @@ docker compose --profile knowledge up -d --build --no-deps connector-leak-site-c
 docker logs --tail 40 xtm-connector-leak-site-claims-1
 ```
 
-Rebuild `opencti` so the dashboard shows the Knowledge lists.
-Sanctions, Data Breaches, and Leak Site Claims on `/dashboard` come from
-OpenCTI. If those connectors are still importing, the lists grow as records
-arrive.
+Rebuild `opencti` so the Knowledge page is added.
+Sanctions, Data Breaches, and Leak Site Claims on `/dashboard/knowledge` come
+from OpenCTI. If those connectors are still importing, the lists grow as
+records arrive.
 
 Port `9094` is a separate table view of the same lists. Until the leak-site
 connector has written incidents, that view reads the live ransomware.live

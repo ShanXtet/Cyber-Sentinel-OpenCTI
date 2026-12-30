@@ -3,6 +3,7 @@
   window.__csKnowledgeEmbed = true;
 
   const HOME = "/dashboard";
+  const ROUTE = "/dashboard/knowledge";
   const titles = {
     sanctions: ["Listed party", "Source", "Type", "Country", "Listed", "Links"],
     breaches: ["Victim", "Source / actor", "Sector", "Country", "Date", "Links"],
@@ -37,9 +38,8 @@
   function path() {
     return location.pathname.replace(/\/$/, "") || "/";
   }
-  function onDashboard() {
-    const current = path();
-    return current === HOME || current === HOME + "/knowledge";
+  function onKnowledge() {
+    return path() === ROUTE;
   }
   function navEl() {
     return document.querySelector("nav.app-navbar");
@@ -286,15 +286,18 @@
       return (el.textContent || "").trim() === "Dashboards";
     }) || null;
   }
-  function goDashboard() {
-    if (path() === HOME) {
-      const panel = document.getElementById("cs-knowledge-panel");
-      if (panel) panel.scrollIntoView({ block: "start" });
-      return;
-    }
+  function goKnowledge() {
+    if (path() === ROUTE) return;
+    history.pushState({}, "", ROUTE);
+    sync();
+  }
+  function setHomeHidden(hidden) {
+    const main = mainEl();
+    if (!main) return;
+    main.classList.toggle("cs-knowledge-open", hidden);
     const home = document.querySelector('nav.app-navbar a[href="/dashboard"]');
-    if (home) home.click();
-    else location.assign(HOME);
+    if (!home) return;
+    if (hidden) home.removeAttribute("aria-current");
   }
   function ensureLink() {
     const nav = navEl();
@@ -304,13 +307,12 @@
     if (!link) {
       link = document.createElement("a");
       link.id = "cs-knowledge-link";
-      link.href = HOME;
+      link.href = ROUTE;
       link.title = "Knowledge";
       link.innerHTML = icon + '<span class="cs-knowledge-label">Knowledge</span>';
       link.addEventListener("click", function (ev) {
         ev.preventDefault();
-        goDashboard();
-        setTimeout(sync, 50);
+        goKnowledge();
       });
     }
     if (dash && link.previousElementSibling !== dash) dash.insertAdjacentElement("afterend", link);
@@ -318,27 +320,28 @@
     if (dash) link.className = dash.className;
     const label = link.querySelector(".cs-knowledge-label");
     if (label) label.hidden = navWidth() < 80;
-    if (onDashboard()) link.setAttribute("aria-current", "page");
+    if (onKnowledge()) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
     return link;
   }
   function sync() {
     if (!navEl()) return;
-    if (path() === HOME + "/knowledge") {
-      location.replace(HOME);
-      return;
-    }
     ensureLink();
     const panel = document.getElementById("cs-knowledge-panel");
-    if (onDashboard() && mainEl()) {
+    if (onKnowledge() && mainEl()) {
       const view = ensurePanel();
       if (!view) return;
+      setHomeHidden(true);
       view.hidden = false;
+      document.title = "Knowledge | OpenCTI";
       if (!view.dataset.loaded && !loading) load(kind);
       else if (view.dataset.loaded && view.parentElement !== mainEl()) ensurePanel();
-    } else if (panel) {
-      panel.hidden = true;
-      if (panel.parentElement) panel.parentElement.removeChild(panel);
+    } else {
+      setHomeHidden(false);
+      if (panel) {
+        panel.hidden = true;
+        if (panel.parentElement) panel.parentElement.removeChild(panel);
+      }
     }
   }
 

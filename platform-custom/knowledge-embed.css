@@ -6,21 +6,20 @@
 #cs-knowledge-link .cs-knowledge-label[hidden] {
   display: none;
 }
+main.cs-knowledge-open {
+  padding-top: 68px;
+  box-sizing: border-box;
+}
+main.cs-knowledge-open > :not(#cs-knowledge-panel) {
+  display: none !important;
+}
 #cs-knowledge-panel {
   position: static;
-  top: auto;
-  right: auto;
-  bottom: auto;
-  left: auto;
-  z-index: auto;
-  margin: 20px 24px 8px;
-  padding: 16px 0 8px;
-  scroll-margin-top: 12px;
+  margin: 0;
+  padding: 8px 0 24px;
   overflow: visible;
-  background: rgb(13, 23, 43);
+  background: transparent;
   color: rgb(242, 242, 243);
-  border: 1px solid color(srgb 0.168627 0.309804 0.552941 / 0.15);
-  border-radius: 4px;
   font: 14px/1.45 "IBM Plex Sans", sans-serif;
 }
 #cs-knowledge-panel[hidden] { display: none !important; }
@@ -70,7 +69,6 @@
 #cs-knowledge-panel .summary,
 #cs-knowledge-panel .empty { color: rgb(175, 176, 182); }
 #cs-knowledge-panel #cs-knowledge-table {
-  max-height: 560px;
   overflow: auto;
 }
 #cs-knowledge-panel table { width: 100%; border-collapse: collapse; }
@@ -114,7 +112,7 @@
 #cs-knowledge-panel a { color: #9ecbff; text-decoration: none; margin-right: 8px; }
 #cs-knowledge-panel .empty { padding: 28px 24px; }
 @media (max-width: 900px) {
-  #cs-knowledge-panel { margin-left: 12px; margin-right: 12px; }
+  #cs-knowledge-panel { margin-left: 0; margin-right: 0; }
   #cs-knowledge-panel th:nth-child(3),
   #cs-knowledge-panel td:nth-child(3),
   #cs-knowledge-panel th:nth-child(4),
