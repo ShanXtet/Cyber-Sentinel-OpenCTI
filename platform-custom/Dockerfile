@@ -15,3 +15,5 @@ FROM ${BASE_IMAGE}:${BASE_TAG}
 COPY patch_frontend.py /tmp/patch_frontend.py
 RUN python3 /tmp/patch_frontend.py /opt/opencti/public/assets \
  && rm -f /tmp/patch_frontend.py
+COPY knowledge-embed.js /opt/opencti/public/assets/cyber-sentinel-knowledge.js
+COPY knowledge-embed.css /opt/opencti/public/assets/cyber-sentinel-knowledge.css

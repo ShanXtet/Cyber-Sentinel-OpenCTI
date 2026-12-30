@@ -1,8 +1,11 @@
 # Knowledge board
 
-Open this page to browse three lists in one table:
+Open the lists inside OpenCTI:
 
-`http://192.168.11.56:9094`
+`http://192.168.11.56:9080/dashboard/knowledge`
+
+The left menu item is **Knowledge**. The same table is also available at
+`http://192.168.11.56:9094`.
 
 | Tab | What it shows |
 |---|---|
@@ -21,9 +24,14 @@ leak-site post links or screenshots.
 
 ```bash
 cd /opt/Cyber-Sentinel-OpenCTI
+docker compose build opencti
+docker compose up -d opencti
 docker compose --profile knowledge up -d --build --no-deps connector-leak-site-claims knowledge-board
 docker logs --tail 40 xtm-connector-leak-site-claims-1
 ```
+
+Rebuild `opencti` so the left menu and `/dashboard/knowledge` page are added.
+Rebuild `knowledge-board` so the dashboard page can read the lists.
 
 Until the leak-site connector has written incidents, the Leak Site Claims tab
 reads the live ransomware.live catalog so the table is not empty.

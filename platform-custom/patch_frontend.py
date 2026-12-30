@@ -218,20 +218,26 @@ def patch_text(data: str) -> tuple[str, list[str]]:
     return data, changes
 
 
+KNOWLEDGE_TAGS = """
+    <link rel="stylesheet" href="./assets/cyber-sentinel-knowledge.css">
+    <script src="./assets/cyber-sentinel-knowledge.js" defer></script>
+"""
+
+
 def patch_index_html() -> bool:
     if not INDEX_HTML.is_file():
         return False
     html = INDEX_HTML.read_text(encoding="utf-8", errors="surrogateescape")
-    if 'id="cyber-sentinel-nav"' in html:
-        return False
-    if "</head>" not in html:
-        return False
-    INDEX_HTML.write_text(
-        html.replace("</head>", NAV_CSS + "\n    </head>", 1),
-        encoding="utf-8",
-        errors="surrogateescape",
-    )
-    return True
+    changed = False
+    if 'id="cyber-sentinel-nav"' not in html and "</head>" in html:
+        html = html.replace("</head>", NAV_CSS + "\n    </head>", 1)
+        changed = True
+    if "cyber-sentinel-knowledge.js" not in html and "</head>" in html:
+        html = html.replace("</head>", KNOWLEDGE_TAGS + "    </head>", 1)
+        changed = True
+    if changed:
+        INDEX_HTML.write_text(html, encoding="utf-8", errors="surrogateescape")
+    return changed
 
 
 # Strings that may remain in bundles after patching (informational review list).
@@ -295,7 +301,7 @@ def main() -> None:
     if patch_index_html():
         total_files += 1
         print("[ok] index.html")
-        print("     - injected CSS to hide product-switcher chevron")
+        print("     - injected nav CSS and Knowledge dashboard script")
 
     if total_files == 0:
         print("[warn] No Filigran Experience patterns matched — UI may have changed.")
