@@ -31,10 +31,11 @@ docker logs --tail 40 xtm-connector-leak-site-claims-1
 ```
 
 Rebuild `opencti` so the left menu and `/dashboard/knowledge` page are added.
-Rebuild `knowledge-board` so the dashboard page can read the lists.
+The dashboard page reads OpenCTI directly. Port `9094` remains the separate table view.
 
-Until the leak-site connector has written incidents, the Leak Site Claims tab
-reads the live ransomware.live catalog so the table is not empty.
+On `/dashboard/knowledge`, Sanctions, Data Breaches, and Leak Site Claims all
+come from OpenCTI. If those connectors are still importing, the lists grow as
+records arrive.
 
-Sanctions and Data Breaches tabs read OpenCTI. If those connectors are still
-importing, the lists grow as records arrive.
+On port `9094`, until the leak-site connector has written incidents, the Leak
+Site Claims tab reads the live ransomware.live catalog so the table is not empty.

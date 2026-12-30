@@ -1,6 +1,5 @@
 (function () {
   const ROUTE = "/dashboard/knowledge";
-  const API = location.protocol + "//" + location.hostname + ":9094";
   const titles = {
     sanctions: ["Listed party", "Source", "Type", "Country", "Listed", "Links"],
     breaches: ["Victim", "Source / actor", "Sector", "Country", "Date", "Links"],
@@ -18,6 +17,7 @@
     "</svg></span>";
   let kind = "leaks";
   let rows = [];
+  const labelCache = {};
 
   function esc(value) {
     return String(value || "").replace(/[&<>"']/g, function (ch) {
@@ -42,6 +42,149 @@
   function headerHeight() {
     const header = document.querySelector("header");
     return header ? Math.round(header.getBoundingClientRect().height) : 68;
+  }
+  function field(text, names) {
+    const blob = text || "";
+    for (let i = 0; i < names.length; i += 1) {
+      const name = names[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      let match = blob.match(new RegExp("\\*\\*" + name + ":\\*\\*\\s*(.+)"));
+      if (!match) match = blob.match(new RegExp("(?:^|\\n)" + name + ":\\s*(.+)"));
+      if (match) {
+        const value = match[1].trim();
+        if (value && ["unknown", "not stated", "n/a", "none"].indexOf(value.toLowerCase()) === -1) return value;
+      }
+    }
+    return "";
+  }
+  function summaryOf(text) {
+    const blob = text || "";
+    let match = blob.match(/## What happened\n([\s\S]+?)(?:\n## |\Z)/);
+    if (!match) match = blob.match(/## Claim summary\n([\s\S]+?)(?:\n## |\Z)/);
+    return (match ? match[1] : blob).replace(/\s+/g, " ").trim();
+  }
+  async function gql(query, variables) {
+    const res = await fetch("/graphql", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: query, variables: variables || {} }),
+    });
+    const body = await res.json();
+    if (!res.ok || body.errors) throw new Error((body.errors && body.errors[0] && body.errors[0].message) || "OpenCTI query failed");
+    return body.data || {};
+  }
+  async function labelId(value) {
+    if (labelCache[value]) return labelCache[value];
+    const data = await gql(
+      "query($f: FilterGroup){ labels(filters:$f, first:1){ edges { node { id } } } }",
+      { f: { mode: "and", filters: [{ key: "value", values: [value], operator: "eq", mode: "or" }], filterGroups: [] } }
+    );
+    const edges = (((data.labels || {}).edges) || []);
+    const id = edges[0] && edges[0].node && edges[0].node.id;
+    if (id) labelCache[value] = id;
+    return id || "";
+  }
+  function labelFilter(id, entityType) {
+    return {
+      mode: "and",
+      filters: [
+        { key: "entity_type", values: [entityType], operator: "eq", mode: "or" },
+        { key: "objectLabel", values: [id], operator: "eq", mode: "or" },
+      ],
+      filterGroups: [],
+    };
+  }
+  async function fetchIncidents(label, limit) {
+    const id = await labelId(label);
+    if (!id) return [];
+    const data = await gql(
+      "query($f: FilterGroup, $n: Int){ incidents(filters:$f, first:$n, orderBy: first_seen, orderMode: desc){ edges { node { id name description first_seen created } } } }",
+      { f: labelFilter(id, "Incident"), n: limit || 200 }
+    );
+    return ((((data.incidents || {}).edges) || []).map(function (edge) { return edge.node; }));
+  }
+  async function breachRows() {
+    const nodes = await fetchIncidents("data-breach", 200);
+    return nodes.map(function (node) {
+      const desc = node.description || "";
+      const name = node.name || "";
+      return {
+        title: name.replace(/^(VCDB|HIBP):\s*/, ""),
+        subtitle: field(desc, ["Domain", "Organization"]),
+        summary: summaryOf(desc),
+        group: field(desc, ["Reported actor"]) || (name.indexOf("HIBP:") === 0 ? "HIBP" : "VCDB"),
+        industry: field(desc, ["Sector"]) || "Not stated",
+        country: field(desc, ["Country"]) || "—",
+        discovered: String(node.first_seen || node.created || "").slice(0, 19).replace("T", " "),
+        claim_url: "",
+        profile_url: "",
+        opencti_url: node.id ? "/dashboard/events/incidents/" + node.id : "",
+      };
+    });
+  }
+  async function leakRows() {
+    const nodes = await fetchIncidents("leak-site-claim", 200);
+    return nodes.map(function (node) {
+      const desc = node.description || "";
+      const claimMatch = desc.match(/\((https:\/\/www\.ransomware\.live\/[^)]+)\)/);
+      const group = field(desc, ["Group"]);
+      return {
+        title: field(desc, ["Victim"]) || node.name || "",
+        subtitle: field(desc, ["Domain"]),
+        summary: summaryOf(desc),
+        group: group || "Unknown",
+        industry: field(desc, ["Industry"]) || "Not stated",
+        country: field(desc, ["Country"]) || "—",
+        discovered: field(desc, ["Discovered"]) || String(node.first_seen || "").slice(0, 19).replace("T", " "),
+        claim_url: claimMatch ? claimMatch[1] : "",
+        profile_url: group ? "https://www.ransomware.live/group/" + group : "",
+        opencti_url: node.id ? "/dashboard/events/incidents/" + node.id : "",
+      };
+    });
+  }
+  async function sanctionRows() {
+    const id = await labelId("sanctions");
+    if (!id) return [];
+    const rowsOut = [];
+    const types = [["Organization", "organizations"], ["Individual", "individuals"]];
+    for (let t = 0; t < types.length; t += 1) {
+      const data = await gql(
+        "query($f: FilterGroup, $types: [String]){ identities(filters:$f, first:200, types:$types, orderBy: created_at, orderMode: desc){ edges { node { id name entity_type description created x_opencti_aliases objectLabel { value } } } } }",
+        {
+          types: [types[t][0]],
+          f: { mode: "and", filters: [{ key: "objectLabel", values: [id], operator: "eq", mode: "or" }], filterGroups: [] },
+        }
+      );
+      const edges = ((((data.identities || {}).edges) || []));
+      for (let i = 0; i < edges.length; i += 1) {
+        const node = edges[i].node || {};
+        const desc = node.description || "";
+        const aliases = (node.x_opencti_aliases || []).slice(0, 4).join(", ");
+        const labels = {};
+        (node.objectLabel || []).forEach(function (item) { labels[String(item.value || "")] = true; });
+        const source = labels["ofac-sdn"] ? "OFAC" : labels["un-sanctions"] ? "UN" : labels["eu-sanctions"] ? "EU" : "Sanctions";
+        const programs = field(desc, ["Programs / regimes"]);
+        rowsOut.push({
+          title: node.name || "",
+          subtitle: aliases || node.entity_type || types[t][0],
+          summary: programs ? "Programs: " + programs : "Listed on a public sanctions list.",
+          group: source,
+          industry: field(desc, ["Type"]) || types[t][0],
+          country: field(desc, ["Country / nationality"]) || "—",
+          discovered: field(desc, ["Listed on"]) || String(node.created || "").slice(0, 10),
+          claim_url: "",
+          profile_url: "",
+          opencti_url: node.id ? "/dashboard/entities/" + types[t][1] + "/" + node.id : "",
+        });
+      }
+    }
+    rowsOut.sort(function (a, b) { return String(b.discovered || "").localeCompare(String(a.discovered || "")); });
+    return rowsOut;
+  }
+  async function loadRows(next) {
+    if (next === "breaches") return breachRows();
+    if (next === "sanctions") return sanctionRows();
+    return leakRows();
   }
   function ensurePanel() {
     let panel = document.getElementById("cs-knowledge-panel");
@@ -102,21 +245,11 @@
     panel.querySelector("#cs-knowledge-note").textContent = notes[kind];
     panel.querySelector("#cs-knowledge-table").innerHTML = '<div class="empty">Loading…</div>';
     try {
-      const res = await fetch(API + "/api/rows?kind=" + encodeURIComponent(kind));
-      const data = await res.json();
-      rows = data.rows || [];
-      if (data.error) {
-        panel.querySelector("#cs-knowledge-table").innerHTML = '<div class="empty">' + esc(data.error) + "</div>";
-        return;
-      }
-      if (kind === "leaks" && data.source === "ransomware.live") {
-        panel.querySelector("#cs-knowledge-note").textContent +=
-          " Showing the live ransomware.live catalog until OpenCTI import finishes.";
-      }
+      rows = await loadRows(kind);
       render();
     } catch (err) {
       panel.querySelector("#cs-knowledge-table").innerHTML =
-        '<div class="empty">Knowledge board is not reachable on port 9094.</div>';
+        '<div class="empty">' + esc(err && err.message ? err.message : "Could not load this list from OpenCTI.") + "</div>";
     }
   }
   function dashboardsControl(nav) {
