@@ -432,6 +432,60 @@ services:
       options:
         max-size: 50m
 
+  # Public ransomware.live leak-site claims. Metadata only — no leak-site URLs.
+  # Start: docker compose -f docker-compose.opensearch.yml --profile knowledge up -d --build connector-leak-site-claims knowledge-board
+  connector-leak-site-claims:
+    build:
+      context: ./connectors/leak-site-claims
+    image: cyber-sentinel/connector-leak-site-claims:${LEAK_CLAIMS_TAG:-local}
+    profiles: ["knowledge"]
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - OPENCTI_SSL_VERIFY=false
+      - CONNECTOR_LOG_LEVEL=${LEAK_CLAIMS_LOG_LEVEL:-info}
+      - CONNECTOR_DURATION_PERIOD=${LEAK_CLAIMS_DURATION:-PT1H}
+      - LEAK_CLAIMS_MAX_PER_RUN=${LEAK_CLAIMS_MAX_PER_RUN:-200}
+      - LEAK_CLAIMS_WRITE_PAUSE_SEC=${LEAK_CLAIMS_WRITE_PAUSE_SEC:-0.05}
+      - STATE_FILE=/var/cache/leak-site-claims/state.json
+    volumes:
+      - leak_site_claims_cache:/var/cache/leak-site-claims
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    restart: always
+    depends_on:
+      opencti:
+        condition: service_healthy
+    logging:
+      options:
+        max-size: 50m
+
+  # Table view for Sanctions, Data Breaches, and Leak Site Claims.
+  knowledge-board:
+    build:
+      context: ./apps/knowledge-board
+    image: cyber-sentinel/knowledge-board:${KNOWLEDGE_BOARD_TAG:-local}
+    profiles: ["knowledge"]
+    ports:
+      - "${KNOWLEDGE_BOARD_PORT:-9094}:9094"
+    environment:
+      - OPENCTI_URL=http://opencti:8080
+      - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN}
+      - OPENCTI_SSL_VERIFY=false
+      - OPENCTI_PUBLIC_URL=${OPENCTI_PUBLIC_URL:-http://192.168.11.56:9080}
+      - KNOWLEDGE_BOARD_PORT=9094
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    restart: always
+    depends_on:
+      opencti:
+        condition: service_healthy
+    logging:
+      options:
+        max-size: 50m
+
   ###########################
   # XTM ONE (optional — --profile xtm)
   ###########################
@@ -534,3 +588,4 @@ volumes:
   pgsqlxtmonedata:
   breach_knowledge_cache:
   sanctions_knowledge_cache:
+  leak_site_claims_cache:

@@ -168,7 +168,7 @@ _REPORT_NODE = """
 """
 
 
-KNOWLEDGE_LABELS = ("data-breach", "sanctions")
+KNOWLEDGE_LABELS = ("data-breach", "sanctions", "leak-site-claim")
 _EXCLUDE_FILTERS: dict | None = None
 
 
@@ -333,7 +333,7 @@ def run_once(
             continue
         # Historical breach/sanctions backfills would flood the channel.
         title = report.get("name") or ""
-        if title.startswith(("Breach knowledge:", "Sanctions knowledge:")):
+        if title.startswith(("Breach knowledge:", "Sanctions knowledge:", "Leak claim:")):
             continue
         if not matches(report, pattern, fields):
             continue

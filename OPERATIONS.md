@@ -95,6 +95,18 @@ docker compose -f docker-compose.opensearch.yml --profile breaches up -d --build
 python3 scripts/create_breaches_dashboard.py
 ```
 
+## Knowledge board
+
+Sanctions, Data Breaches, and Leak Site Claims in one table:
+
+`http://SERVER_IP:9094`
+
+Guide: [`KNOWLEDGE.md`](./KNOWLEDGE.md)
+
+```bash
+docker compose -f docker-compose.opensearch.yml --profile knowledge up -d --build --no-deps connector-leak-site-claims knowledge-board
+```
+
 ## Sanctions knowledge (OFAC, UN, EU)
 
 Official public sanctions lists are imported as **Organizations** and

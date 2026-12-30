@@ -191,6 +191,18 @@ See [SANCTIONS.md](./SANCTIONS.md).
 
 ---
 
+## Knowledge board
+
+Sanctions, Data Breaches, and Leak Site Claims:
+
+```bash
+docker compose -f docker-compose.opensearch.yml --profile knowledge up -d --build --no-deps connector-leak-site-claims knowledge-board
+```
+
+Open `http://SERVER_IP:9094`. See [KNOWLEDGE.md](./KNOWLEDGE.md).
+
+---
+
 ## Verify checklist
 
 ```bash

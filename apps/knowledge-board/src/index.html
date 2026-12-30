@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cyber Sentinel Knowledge</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --row: #10192b;
+      --line: #1d2a40;
+      --text: #e8eef8;
+      --muted: #8ea0b8;
+      --cyan: #3dd6f5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.45 "Segoe UI", sans-serif;
+    }
+    header {
+      padding: 22px 28px 8px;
+    }
+    h1 { margin: 0; font-size: 22px; font-weight: 650; }
+    .note { color: var(--muted); margin-top: 6px; }
+    .tabs { display: flex; gap: 8px; padding: 16px 28px 0; }
+    .tabs button {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 8px 14px;
+      cursor: pointer;
+    }
+    .tabs button.active {
+      color: #041018;
+      background: var(--cyan);
+      border-color: var(--cyan);
+      font-weight: 650;
+    }
+    .toolbar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      padding: 14px 28px;
+    }
+    input {
+      flex: 1;
+      background: #0e1728;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 9px 12px;
+    }
+    .count { color: var(--muted); white-space: nowrap; }
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      text-align: left;
+      color: #7f91a8;
+      font-size: 11px;
+      letter-spacing: .08em;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    td {
+      vertical-align: top;
+      padding: 14px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--row);
+    }
+    td:nth-child(5) { white-space: nowrap; }
+    .title { font-weight: 700; }
+    .sub, .summary { color: var(--muted); }
+    .sub { font-size: 12px; margin-top: 2px; }
+    .summary {
+      margin-top: 6px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      max-width: 640px;
+    }
+    .badge {
+      display: inline-block;
+      border: 1px solid currentColor;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
+    a { color: #9ecbff; text-decoration: none; margin-right: 8px; }
+    a:hover { text-decoration: underline; }
+    .empty { padding: 28px; color: var(--muted); }
+    @media (max-width: 900px) {
+      th:nth-child(3), td:nth-child(3),
+      th:nth-child(4), td:nth-child(4) { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Cyber Sentinel Knowledge</h1>
+    <div class="note" id="note">Public knowledge lists for analyst review.</div>
+  </header>
+  <div class="tabs">
+    <button data-kind="sanctions">Sanctions</button>
+    <button data-kind="breaches">Data Breaches</button>
+    <button data-kind="leaks" class="active">Leak Site Claims</button>
+  </div>
+  <div class="toolbar">
+    <input id="q" placeholder="Search title, group, country, industry">
+    <div class="count" id="count"></div>
+  </div>
+  <div id="table"></div>
+  <script>
+    const titles = {
+      sanctions: ["Listed party", "Source", "Type", "Country", "Listed", "Links"],
+      breaches: ["Victim", "Source / actor", "Sector", "Country", "Date", "Links"],
+      leaks: ["Victim", "Group", "Industry", "Country", "Discovered", "Links"],
+    };
+    const notes = {
+      sanctions: "Official public sanctions listings. A name match is a lead for review, not a legal decision.",
+      breaches: "Public breach events from HIBP and VCDB. Metadata only.",
+      leaks: "Unverified ransomware leak-site claims. Not a confirmed breach. Leak-site post links are not shown.",
+    };
+    let kind = location.hash.replace("#", "") || "leaks";
+    let rows = [];
+
+    function esc(value) {
+      return String(value || "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[ch]));
+    }
+    function color(name) {
+      let hash = 0;
+      for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+      return `hsl(${hash % 360} 80% 68%)`;
+    }
+    function links(row) {
+      const out = [];
+      if (row.claim_url) out.push(`<a href="${esc(row.claim_url)}" target="_blank" rel="noopener">CLAIM</a>`);
+      if (row.profile_url) out.push(`<a href="${esc(row.profile_url)}" target="_blank" rel="noopener">PROFILE</a>`);
+      if (row.opencti_url) out.push(`<a href="${esc(row.opencti_url)}" target="_blank" rel="noopener">OPENCTI</a>`);
+      return out.join("") || "—";
+    }
+    function render() {
+      const q = document.getElementById("q").value.trim().toLowerCase();
+      const shown = rows.filter((row) => !q || JSON.stringify(row).toLowerCase().includes(q));
+      document.getElementById("count").textContent = `${shown.length} shown`;
+      if (!shown.length) {
+        document.getElementById("table").innerHTML = `<div class="empty">No records yet for this list.</div>`;
+        return;
+      }
+      const head = titles[kind].map((h) => `<th>${h}</th>`).join("");
+      const body = shown.map((row) => `
+        <tr>
+          <td>
+            <div class="title">${esc(row.title)}</div>
+            <div class="sub">${esc(row.subtitle)}</div>
+            <div class="summary">${esc(row.summary)}</div>
+          </td>
+          <td><span class="badge" style="color:${color(row.group || "")}">${esc(row.group)}</span></td>
+          <td>${esc(row.industry)}</td>
+          <td>${esc(row.country)}</td>
+          <td>${esc(row.discovered)}</td>
+          <td>${links(row)}</td>
+        </tr>`).join("");
+      document.getElementById("table").innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    }
+    async function load(next) {
+      kind = next;
+      location.hash = kind;
+      document.querySelectorAll(".tabs button").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.kind === kind);
+      });
+      document.getElementById("note").textContent = notes[kind];
+      document.getElementById("table").innerHTML = `<div class="empty">Loading…</div>`;
+      const res = await fetch(`/api/rows?kind=${kind}`);
+      const data = await res.json();
+      rows = data.rows || [];
+      if (data.error) {
+        document.getElementById("table").innerHTML = `<div class="empty">${esc(data.error)}</div>`;
+        return;
+      }
+      if (kind === "leaks" && data.source === "ransomware.live") {
+        document.getElementById("note").textContent += " Showing the live ransomware.live catalog until OpenCTI import finishes.";
+      }
+      render();
+    }
+    document.querySelectorAll(".tabs button").forEach((btn) => {
+      btn.addEventListener("click", () => load(btn.dataset.kind));
+    });
+    document.getElementById("q").addEventListener("input", render);
+    if (!titles[kind]) kind = "leaks";
+    load(kind);
+  </script>
+</body>
+</html>
