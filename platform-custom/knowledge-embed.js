@@ -1,5 +1,8 @@
 (function () {
-  const ROUTE = "/dashboard/knowledge";
+  if (window.__csKnowledgeEmbed) return;
+  window.__csKnowledgeEmbed = true;
+
+  const HOME = "/dashboard";
   const titles = {
     sanctions: ["Listed party", "Source", "Type", "Country", "Listed", "Links"],
     breaches: ["Victim", "Source / actor", "Sector", "Country", "Date", "Links"],
@@ -17,6 +20,8 @@
     "</svg></span>";
   let kind = "leaks";
   let rows = [];
+  let loading = false;
+  let queued = "";
   const labelCache = {};
 
   function esc(value) {
@@ -29,8 +34,12 @@
     for (const ch of String(name || "")) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
     return "hsl(" + (hash % 360) + " 80% 68%)";
   }
-  function onRoute() {
-    return location.pathname.replace(/\/$/, "") === ROUTE;
+  function path() {
+    return location.pathname.replace(/\/$/, "") || "/";
+  }
+  function onDashboard() {
+    const current = path();
+    return current === HOME || current === HOME + "/knowledge";
   }
   function navEl() {
     return document.querySelector("nav.app-navbar");
@@ -39,9 +48,8 @@
     const nav = navEl();
     return nav ? Math.round(nav.getBoundingClientRect().width) : 48;
   }
-  function headerHeight() {
-    const header = document.querySelector("header");
-    return header ? Math.round(header.getBoundingClientRect().height) : 68;
+  function mainEl() {
+    return document.querySelector("main");
   }
   function field(text, names) {
     const blob = text || "";
@@ -187,24 +195,27 @@
     return leakRows();
   }
   function ensurePanel() {
+    const main = mainEl();
+    if (!main) return null;
     let panel = document.getElementById("cs-knowledge-panel");
-    if (panel) return panel;
-    panel = document.createElement("div");
-    panel.id = "cs-knowledge-panel";
-    panel.innerHTML =
-      '<div class="cs-knowledge-head"><h1>Knowledge</h1><div class="note" id="cs-knowledge-note"></div></div>' +
-      '<div class="tabs">' +
-      '<button type="button" data-kind="sanctions">Sanctions</button>' +
-      '<button type="button" data-kind="breaches">Data Breaches</button>' +
-      '<button type="button" data-kind="leaks">Leak Site Claims</button>' +
-      "</div>" +
-      '<div class="toolbar"><input id="cs-knowledge-q" placeholder="Search title, group, country, industry"><div class="count" id="cs-knowledge-count"></div></div>' +
-      '<div id="cs-knowledge-table"></div>';
-    document.body.appendChild(panel);
-    panel.querySelectorAll(".tabs button").forEach(function (btn) {
-      btn.addEventListener("click", function () { load(btn.dataset.kind); });
-    });
-    panel.querySelector("#cs-knowledge-q").addEventListener("input", render);
+    if (!panel) {
+      panel = document.createElement("section");
+      panel.id = "cs-knowledge-panel";
+      panel.innerHTML =
+        '<div class="cs-knowledge-head"><h2>Knowledge</h2><div class="note" id="cs-knowledge-note"></div></div>' +
+        '<div class="tabs">' +
+        '<button type="button" data-kind="sanctions">Sanctions</button>' +
+        '<button type="button" data-kind="breaches">Data Breaches</button>' +
+        '<button type="button" data-kind="leaks">Leak Site Claims</button>' +
+        "</div>" +
+        '<div class="toolbar"><input id="cs-knowledge-q" placeholder="Search title, group, country, industry"><div class="count" id="cs-knowledge-count"></div></div>' +
+        '<div id="cs-knowledge-table"></div>';
+      panel.querySelectorAll(".tabs button").forEach(function (btn) {
+        btn.addEventListener("click", function () { load(btn.dataset.kind); });
+      });
+      panel.querySelector("#cs-knowledge-q").addEventListener("input", render);
+    }
+    if (panel.parentElement !== main) main.insertBefore(panel, main.firstChild);
     return panel;
   }
   function links(row) {
@@ -238,18 +249,34 @@
   async function load(next) {
     kind = titles[next] ? next : "leaks";
     const panel = ensurePanel();
-    panel.dataset.loaded = kind;
+    if (!panel) return;
     panel.querySelectorAll(".tabs button").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.kind === kind);
     });
     panel.querySelector("#cs-knowledge-note").textContent = notes[kind];
+    if (loading) {
+      queued = kind;
+      return;
+    }
+    loading = true;
+    panel.dataset.loaded = kind;
+    panel.querySelector("#cs-knowledge-count").textContent = "";
     panel.querySelector("#cs-knowledge-table").innerHTML = '<div class="empty">Loading…</div>';
     try {
       rows = await loadRows(kind);
-      render();
+      if (!queued) render();
     } catch (err) {
-      panel.querySelector("#cs-knowledge-table").innerHTML =
-        '<div class="empty">' + esc(err && err.message ? err.message : "Could not load this list from OpenCTI.") + "</div>";
+      if (!queued) {
+        panel.querySelector("#cs-knowledge-table").innerHTML =
+          '<div class="empty">' + esc(err && err.message ? err.message : "Could not load this list from OpenCTI.") + "</div>";
+      }
+    } finally {
+      loading = false;
+      if (queued) {
+        const again = queued;
+        queued = "";
+        load(again);
+      }
     }
   }
   function dashboardsControl(nav) {
@@ -259,6 +286,16 @@
       return (el.textContent || "").trim() === "Dashboards";
     }) || null;
   }
+  function goDashboard() {
+    if (path() === HOME) {
+      const panel = document.getElementById("cs-knowledge-panel");
+      if (panel) panel.scrollIntoView({ block: "start" });
+      return;
+    }
+    const home = document.querySelector('nav.app-navbar a[href="/dashboard"]');
+    if (home) home.click();
+    else location.assign(HOME);
+  }
   function ensureLink() {
     const nav = navEl();
     if (!nav) return null;
@@ -267,13 +304,13 @@
     if (!link) {
       link = document.createElement("a");
       link.id = "cs-knowledge-link";
-      link.href = ROUTE;
+      link.href = HOME;
       link.title = "Knowledge";
       link.innerHTML = icon + '<span class="cs-knowledge-label">Knowledge</span>';
       link.addEventListener("click", function (ev) {
         ev.preventDefault();
-        history.pushState({}, "", ROUTE);
-        sync();
+        goDashboard();
+        setTimeout(sync, 50);
       });
     }
     if (dash && link.previousElementSibling !== dash) dash.insertAdjacentElement("afterend", link);
@@ -281,27 +318,27 @@
     if (dash) link.className = dash.className;
     const label = link.querySelector(".cs-knowledge-label");
     if (label) label.hidden = navWidth() < 80;
-    if (onRoute()) link.setAttribute("aria-current", "page");
+    if (onDashboard()) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
     return link;
   }
   function sync() {
     if (!navEl()) return;
+    if (path() === HOME + "/knowledge") {
+      location.replace(HOME);
+      return;
+    }
     ensureLink();
     const panel = document.getElementById("cs-knowledge-panel");
-    if (onRoute()) {
+    if (onDashboard() && mainEl()) {
       const view = ensurePanel();
-      view.style.left = navWidth() + "px";
-      view.style.top = headerHeight() + "px";
+      if (!view) return;
       view.hidden = false;
-      document.title = "Knowledge | OpenCTI";
-      if (view.dataset.loaded !== kind) {
-        view.dataset.loaded = kind;
-        load(kind);
-      }
+      if (!view.dataset.loaded && !loading) load(kind);
+      else if (view.dataset.loaded && view.parentElement !== mainEl()) ensurePanel();
     } else if (panel) {
       panel.hidden = true;
-      panel.dataset.loaded = "";
+      if (panel.parentElement) panel.parentElement.removeChild(panel);
     }
   }
 
