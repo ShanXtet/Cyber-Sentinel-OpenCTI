@@ -223,6 +223,11 @@ KNOWLEDGE_TAGS = """
     <script src="/assets/cyber-sentinel-knowledge.js" defer></script>
 """
 
+OSINT_TAGS = """
+    <link rel="stylesheet" href="/assets/cyber-sentinel-osint.css">
+    <script src="/assets/cyber-sentinel-osint.js" defer></script>
+"""
+
 
 def patch_index_html() -> bool:
     if not INDEX_HTML.is_file():
@@ -239,6 +244,9 @@ def patch_index_html() -> bool:
         changed = True
     if "cyber-sentinel-knowledge.js" not in html and "</head>" in html:
         html = html.replace("</head>", KNOWLEDGE_TAGS + "    </head>", 1)
+        changed = True
+    if "cyber-sentinel-osint.js" not in html and "</head>" in html:
+        html = html.replace("</head>", OSINT_TAGS + "    </head>", 1)
         changed = True
     if changed:
         INDEX_HTML.write_text(html, encoding="utf-8", errors="surrogateescape")

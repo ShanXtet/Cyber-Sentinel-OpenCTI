@@ -575,7 +575,9 @@
       });
     }
     const found = dashboardsControl(nav);
-    const anchor = found && found.parentElement && found.parentElement !== nav ? found.parentElement : found;
+    // In the collapsed menu the link sits directly in the list that holds every item.
+    const parent = found && found.parentElement;
+    const anchor = parent && parent !== nav && !parent.querySelector('a[href="/dashboard"]') ? parent : found;
     if (anchor && groupEl.previousElementSibling !== anchor) anchor.insertAdjacentElement("afterend", groupEl);
     else if (!anchor && !groupEl.parentElement) nav.appendChild(groupEl);
     const open = menuOpen;

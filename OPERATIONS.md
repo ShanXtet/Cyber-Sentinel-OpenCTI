@@ -109,6 +109,17 @@ docker compose -f docker-compose.opensearch.yml up -d opencti
 docker compose -f docker-compose.opensearch.yml --profile knowledge up -d --build --no-deps connector-leak-site-claims knowledge-board
 ```
 
+## OSINT: Domain Intelligence
+
+Left menu: **OSINT**, then **Domain Intelligence** (`http://SERVER_IP:9080/dashboard/osint/domain`).
+Set `VIRUSTOTAL_API_KEY` in `.env` for reputation data. Guide: [`OSINT.md`](./OSINT.md)
+
+```bash
+docker compose build opencti
+docker compose up -d opencti
+docker compose logs opencti | grep osint
+```
+
 ## Sanctions knowledge (OFAC, UN, EU)
 
 Official public sanctions lists are imported as **Organizations** and
