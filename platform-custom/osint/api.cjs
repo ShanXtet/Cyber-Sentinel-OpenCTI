@@ -6,9 +6,11 @@ const crypto = require("node:crypto");
 const domainLookup = require("./domain.cjs");
 const ipLookup = require("./ip.cjs");
 const webLookup = require("./web.cjs");
+const iocLookup = require("./ioc.cjs");
 const { LookupError } = domainLookup;
 
 const ROUTES = {
+  ioc: { field: "ioc", sections: iocLookup.SECTIONS, normalize: iocLookup.normalizeIoc },
   web: { field: "web", sections: webLookup.SECTIONS, normalize: webLookup.normalizeSite },
   domain: { field: "domain", sections: domainLookup.SECTIONS, normalize: domainLookup.normalizeDomain },
   ip: { field: "ip", sections: ipLookup.SECTIONS, normalize: ipLookup.normalizeIp },
@@ -94,7 +96,7 @@ function readBody(req) {
     req.setEncoding("utf8");
     req.on("data", (d) => {
       text += d;
-      if (text.length > 4096) { reject(new LookupError("Request too large.", "invalid")); req.removeAllListeners("data"); req.resume(); }
+      if (text.length > 8192) { reject(new LookupError("Request too large.", "invalid")); req.removeAllListeners("data"); req.resume(); }
     });
     req.on("end", () => {
       try { resolve(JSON.parse(text) || {}); } catch { reject(new LookupError("Invalid request.", "invalid")); }

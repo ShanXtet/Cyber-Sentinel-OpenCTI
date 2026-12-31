@@ -8,7 +8,7 @@
     sections: ["dns", "registration", "virustotal", "otx", "subdomains"], recentKey: "cs-osint-recent-domains",
     placeholder: "Enter a domain, e.g. example.com", observables: '["Domain-Name","Hostname"]',
     heading: "Look up a domain",
-    intro: "Enter a domain or paste a URL to see its reputation, registration, DNS records, subdomains and related OpenCTI records.",
+    intro: "Enter a domain to see its reputation, registration, DNS records, subdomains and related OpenCTI records.",
     notice: "Lookups are sent to VirusTotal, AlienVault OTX, public DNS resolvers, the domain registry and certificate transparency logs. The domain itself is not contacted.",
   };
   const IP = {
@@ -27,7 +27,15 @@
     intro: "Enter a website to see the CMS and technologies it uses, its security headers, SSL certificate and cookies.",
     notice: "Unlike the other OSINT pages, this one visits the website directly from the OpenCTI server, so the site owner can see the server's IP address.",
   };
-  const PAGES = [DOMAIN, IP, WEB];
+  const IOC = {
+    id: "ioc", path: ROOT + "/ioc", title: "IOC Intelligence", label: "IOC",
+    sections: ["virustotal", "otx"], recentKey: "cs-osint-recent-iocs",
+    placeholder: "Enter a URL or a file hash", observables: '["Url"]',
+    heading: "Look up a URL or file hash",
+    intro: "Enter an http or https URL, or an MD5, SHA-1 or SHA-256 hash, to see its reputation, threat reports and related OpenCTI records.",
+    notice: "Lookups are sent to VirusTotal and AlienVault OTX. The URL is not opened and the file is not uploaded.",
+  };
+  const PAGES = [DOMAIN, IP, WEB, IOC];
   let page = DOMAIN;
   const parentClass =
     "bg-transparent p-0 m-0 box-border no-underline cursor-pointer group relative flex w-full shrink-0 items-center gap-2 h-9 pl-4 pr-2 min-w-0 overflow-hidden [&>*]:min-w-0 [&>*]:truncate transition-colors font-content-base text-content-base leading-normal tracking-content-base text-default-primary border-2 border-transparent hover:bg-elevation-highlight focus-visible:outline-none focus-visible:border-filigran-brand-primary";
@@ -118,6 +126,20 @@
     return values && values.length ? '<span class="cs-o-stack">' + values.map(make).join("") + "</span>" : dash("");
   }
   function count(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function looksLikeHash(text) {
+    return /^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(String(text || "").replace(/\s+/g, ""));
+  }
+  function looksLikeUrl(text) {
+    const t = String(text || "").trim().replace(/^hxxp/i, "http").replace(/\[\.\]|\(\.\)|\{\.\}/g, ".");
+    return /^https?:\/\//i.test(t) || (/[/?#]/.test(t) && t.indexOf(" ") === -1);
+  }
+  function iocLabel(value) {
+    if (looksLikeHash(value)) return value;
+    return value.length > 72 ? value.slice(0, 69) + "..." : value;
+  }
+  function vtUrlId(url) {
+    return btoa(unescape(encodeURIComponent(url))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
   function looksLikeIp(text) {
     const t = text.toLowerCase().replace(/^hxxp/, "http").replace(/\[\.\]|\(\.\)|\{\.\}/g, ".").replace(/\[:\]/g, ":").replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
     return /^\d{1,3}(\.\d{1,3}){3}([:/?#]|$)/.test(t) || /^\[?[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.]*(\]|$|\/)/.test(t);
@@ -171,26 +193,43 @@
       name = hostOf(name);
       kind = looksLikeIp(name) ? IP : DOMAIN;
     }
+    const hash = page === IOC && looksLikeHash(name);
+    const hashKey = name.length === 32 ? "hashes.MD5" : name.length === 40 ? "hashes.SHA-1" : "hashes.SHA-256";
+    let match = [name];
+    if (hash) match = [name.toLowerCase(), name.toUpperCase()];
+    else if (page === IOC) {
+      const bare = name.replace(/\/$/, "");
+      match = bare === name ? [name, name + "/"] : [name, bare];
+    }
     const search = '"' + name + '"';
     const d = await gql(
       "query($v: FilterGroup, $n: FilterGroup, $s: String){" +
-      ' stixCyberObservables(types:' + kind.observables + ', filters:$v, first:5){ edges { node { id observable_value entity_type x_opencti_score objectLabel { value } } } }' +
+      (hash
+        ? ' stixCyberObservables(types:["StixFile"], filters:$v, first:5){ edges { node { id observable_value entity_type x_opencti_score objectLabel { value } } } }'
+        : ' stixCyberObservables(types:' + (page === IOC ? '["Url"]' : kind.observables) + ', filters:$v, first:5){ edges { node { id observable_value entity_type x_opencti_score objectLabel { value } } } }') +
       " indicators(filters:$n, first:5){ edges { node { id name x_opencti_score objectLabel { value } } } }" +
+      (page === IOC ? " indicatorHits: indicators(search:$s, first:5){ edges { node { id name x_opencti_score objectLabel { value } } } }" : "") +
       " incidents(search:$s, first:10){ edges { node { id name description first_seen created } } }" +
       " reports(search:$s, first:10, orderBy: published, orderMode: desc){ edges { node { id name description published } } } }",
-      { v: eq("value", name), n: eq("name", name), s: search }, signal
+      { v: { mode: "and", filters: [{ key: hash ? hashKey : "value", values: match, operator: "eq", mode: "or" }], filterGroups: [] }, n: eq("name", name), s: search }, signal
     );
-    const exact = kind !== IP
+    const exact = page === IOC
+      ? new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")
+      : kind !== IP
       ? new RegExp("(^|[^a-z0-9-])" + name.replace(/\./g, "\\.") + "($|[^a-z0-9-]|\\.(?![a-z0-9]))", "i")
       : name.indexOf(":") === -1
         ? new RegExp("(^|[^0-9.])" + name.replace(/\./g, "\\.") + "($|[^0-9.]|\\.(?!\\d))")
         : new RegExp("(^|[^a-z0-9:])" + name + "($|[^a-z0-9:])", "i");
-    const mentions = function (n) { return exact.test((n.name || "") + " " + (n.description || "")); };
+    const mentions = function (n) {
+      const text = (n.name || "") + " " + (n.description || "");
+      if (exact.test(text)) return true;
+      return page === IOC && !hash && /\/$/.test(name) && new RegExp(name.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(text);
+    };
     const labels = function (n) { return (n.objectLabel || []).map(function (l) { return l.value; }); };
     const score = function (n) { return typeof n.x_opencti_score === "number" ? "Score " + n.x_opencti_score : ""; };
     const rows = []
       .concat(nodes(d.stixCyberObservables).map(function (n) { return { type: "Observable", name: n.observable_value, info: score(n), labels: labels(n), href: "/dashboard/observations/observables/" + n.id }; }))
-      .concat(nodes(d.indicators).map(function (n) { return { type: "Indicator", name: n.name, info: score(n), labels: labels(n), href: "/dashboard/observations/indicators/" + n.id }; }))
+      .concat(nodes(d.indicators).concat(nodes(d.indicatorHits)).filter(function (n, i, all) { return all.findIndex(function (x) { return x.id === n.id; }) === i; }).map(function (n) { return { type: "Indicator", name: n.name, info: score(n), labels: labels(n), href: "/dashboard/observations/indicators/" + n.id }; }))
       .concat(nodes(d.incidents).filter(mentions).map(function (n) { return { type: "Incident", name: n.name, info: fmtDate(n.first_seen || n.created), labels: [], href: "/dashboard/events/incidents/" + n.id }; }))
       .concat(nodes(d.reports).filter(mentions).map(function (n) { return { type: "Report", name: n.name, info: fmtDate(n.published), labels: [], href: "/dashboard/analyses/reports/" + n.id }; }));
     return rows.length ? { status: "ok", data: { rows: rows } } : { status: "empty", message: "No matching records in OpenCTI." };
@@ -342,6 +381,7 @@
   function summary() {
     if (page === IP) return ipSummary();
     if (page === WEB) return webSummary();
+    if (page === IOC) return iocSummary();
     const vt = data("virustotal"), reg = data("registration"), dns = data("dns"), otx = data("otx");
     const out = [vtStat()];
     const created = (reg && reg.created) || (vt && vt.created) || "";
@@ -373,6 +413,8 @@
       : "";
     const extra = page === IP
       ? [["Network", dash(v.network)], ["Owner", dash([v.asn, v.owner].filter(Boolean).join(" "))], ["Tags", chips(v.tags)]]
+      : page === IOC
+      ? [["Categories", chips(v.categories)], ["Tags", chips(v.tags)]]
       : [
         ["Popularity", v.ranks.length ? esc(v.ranks.map(function (r) { return r.source + " #" + Number(r.rank).toLocaleString("en-US"); }).join(", ")) : dash("")],
         ["Categories", chips(v.categories)],
@@ -664,7 +706,68 @@
       webCard("headers", "Response headers", headersBody, true);
   }
 
+  function iocSummary() {
+    const vt = data("virustotal"), otx = data("otx");
+    const hash = looksLikeHash(domain || requested);
+    const out = [vtStat()];
+    if (otx) out.push(stat("OTX pulses", String(otx.count), otx.allowlisted.length ? "good" : otx.count ? "warn" : "", otx.allowlisted.length ? "Allowlisted by OTX" : "Community threat reports"));
+    else if (results.otx && results.otx.status === "empty") out.push(stat("OTX pulses", "0", "", "No threat reports"));
+    else out.push(wait("otx", "OTX pulses"));
+    if (hash) {
+      out.push(stat("Hash type", vt && vt.algo ? vt.algo : (domain || requested).length === 32 ? "MD5" : (domain || requested).length === 40 ? "SHA-1" : "SHA-256", "text", vt && vt.type ? vt.type : "File hash"));
+      const seen = vt && vt.firstSeen;
+      out.push(seen ? stat("First seen", fmtDate(seen), "text", "VirusTotal") : wait("virustotal", "First seen"));
+    } else {
+      let host = "";
+      const raw = domain || requested;
+      try { host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "https://" + raw).hostname; } catch (e) { host = ""; }
+      out.push(stat("Host", host || "-", "text", "From the URL"));
+      const seen = vt && vt.firstSeen;
+      out.push(seen ? stat("First seen", fmtDate(seen), "text", vt.submitted ? count(vt.submitted) + " submissions" : "VirusTotal") : wait("virustotal", "First seen"));
+    }
+    return '<div class="cs-o-stats">' + out.join("") + "</div>";
+  }
+  function iocDetailBody(v) {
+    if (v.kind === "hash") {
+      return facts(present([
+        ["File type", dash(v.type)],
+        ["Threat label", dash(v.threat)],
+        ["Size", v.size ? esc(count(v.size) + " bytes") : null],
+        ["First submitted", dash(fmtDate(v.firstSeen))],
+        ["Last submitted", dash(fmtDate(v.lastSeen))],
+        ["MD5", v.md5 ? '<span class="cs-o-mono">' + esc(v.md5) + "</span>" : null],
+        ["SHA-1", v.sha1 ? '<span class="cs-o-mono">' + esc(v.sha1) + "</span>" : null],
+        ["SHA-256", v.sha256 ? '<span class="cs-o-mono">' + esc(v.sha256) + "</span>" : null],
+        ["Names", v.names && v.names.length ? chips(v.names) : null],
+      ]));
+    }
+    let host = "";
+    try { host = new URL(v.url || domain).hostname; } catch (e) { host = ""; }
+    return facts(present([
+      ["URL", esc(v.url || domain)],
+      ["Final URL", v.finalUrl && v.finalUrl !== v.url ? esc(v.finalUrl) : null],
+      ["Title", dash(v.title)],
+      ["Host", host ? (looksLikeIp(host) ? ipLink(host) : domainLink(host)) : null],
+      ["HTTP status", v.httpStatus ? esc(String(v.httpStatus)) : null],
+      ["First submitted", dash(fmtDate(v.firstSeen))],
+      ["Last submitted", dash(fmtDate(v.lastSeen))],
+      ["Times submitted", v.submitted ? esc(count(v.submitted)) : null],
+    ]));
+  }
   function externalLinks(name) {
+    if (page === IOC) {
+      if (looksLikeHash(name)) {
+        return ext("https://www.virustotal.com/gui/file/" + encodeURIComponent(name), "VirusTotal") +
+          ext("https://otx.alienvault.com/indicator/file/" + encodeURIComponent(name), "OTX") +
+          ext("https://bazaar.abuse.ch/sample/" + encodeURIComponent(name) + "/", "MalwareBazaar");
+      }
+      let host = "";
+      try { host = new URL(name).hostname; } catch (e) { host = ""; }
+      return (host ? linkTo(looksLikeIp(host) ? IP : DOMAIN, host, "cs-o-ext", looksLikeIp(host) ? "IP Intelligence" : "Domain Intelligence") : "") +
+        ext("https://www.virustotal.com/gui/url/" + vtUrlId(name), "VirusTotal") +
+        ext("https://otx.alienvault.com/indicator/url/" + encodeURIComponent(name), "OTX") +
+        ext("https://urlscan.io/search/#" + encodeURIComponent(name), "urlscan.io");
+    }
     if (page === WEB) {
       const host = hostOf(name);
       const isIp = looksLikeIp(host);
@@ -685,6 +788,12 @@
       ext("https://otx.alienvault.com/indicator/ip/" + raw, "OTX") + ext("https://urlscan.io/ip/" + raw, "urlscan.io");
   }
   function cards() {
+    if (page === IOC) {
+      return card("virustotal", "Reputation (VirusTotal)", vtBody) +
+        card("virustotal", looksLikeHash(domain || requested) ? "File details" : "URL details", iocDetailBody) +
+        card("otx", "Threat reports (AlienVault OTX)", otxBody) +
+        card("opencti", "In OpenCTI", ctiBody);
+    }
     if (page === WEB) return webCards();
     if (page === IP) {
       return card("abuseipdb", "Abuse reports (AbuseIPDB)", abuseBody) +
@@ -714,7 +823,7 @@
     return '<div class="cs-o-empty"><h2>' + esc(page.heading) + "</h2><p>" + esc(page.intro) + "</p>" +
       '<p class="cs-o-muted">' + esc(page.notice) + "</p>" +
       (list.length ? '<div class="cs-o-recent"><div><strong>Recent lookups</strong> <button type="button" class="cs-o-linkbtn" id="cs-o-clear">Clear</button></div><div class="cs-o-chips">' +
-        list.map(function (n) { return linkTo(page, n, "cs-o-chip", page === WEB ? shortSite(n) : ""); }).join("") + "</div></div>" : "") + "</div>";
+        list.map(function (n) { return linkTo(page, n, "cs-o-chip", page === WEB ? shortSite(n) : page === IOC ? iocLabel(n) : ""); }).join("") + "</div></div>" : "") + "</div>";
   }
   function render() {
     const out = $("#cs-o-out");
@@ -737,7 +846,7 @@
     const name = domain || requested;
     const links = domain ? '<div class="cs-o-links">' + externalLinks(name) + "</div>" : "";
     const fetched = Object.keys(results).map(function (k) { return results[k].fetchedAt; }).filter(Boolean).sort()[0];
-    out.innerHTML = '<div class="cs-o-head"><div><h2>' + esc(page === WEB ? shortSite(name) : name) + '</h2><span class="cs-o-muted">' +
+    out.innerHTML = '<div class="cs-o-head"><div><h2 title="' + esc(name) + '">' + esc(page === WEB ? shortSite(name) : page === IOC ? iocLabel(name) : name) + '</h2><span class="cs-o-muted">' +
       (busy ? "Looking up…" : fetched ? "Checked " + esc(new Date(fetched).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "") +
       "</span></div>" + links + "</div>" + summary() + '<div class="cs-o-grid">' +
       cards() + "</div>";
@@ -751,7 +860,7 @@
     const blob = new Blob([JSON.stringify(Object.assign({ [page.id]: domain }, { exportedAt: new Date().toISOString(), results: results }), null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "osint-" + (page === WEB ? "web-" + hostOf(domain) : domain.replace(/:/g, "-")) + ".json";
+    a.download = "osint-" + (page === WEB ? "web-" + hostOf(domain) : page === IOC ? "ioc-" + (looksLikeHash(domain) ? domain : hostOf(domain)) : domain.replace(/:/g, "-")) + ".json";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -783,7 +892,10 @@
       $("#cs-o-q").blur();
       // An address typed on the domain page, or a domain typed on the IP page, opens the matching page.
       let target = page;
-      if (page === DOMAIN && looksLikeIp(value)) target = IP;
+      if (page === IOC) {
+        if (!looksLikeHash(value) && !looksLikeUrl(value)) target = looksLikeIp(value) ? IP : DOMAIN;
+      } else if (page !== WEB && (looksLikeHash(value) || looksLikeUrl(value))) target = IOC;
+      else if (page === DOMAIN && looksLikeIp(value)) target = IP;
       else if (page === IP && !looksLikeIp(value) && /[a-z]{2,}[\])}]?\.?([:/?#]|$)/i.test(value) && value.indexOf(".") !== -1) target = DOMAIN;
       go(value, target);
     });

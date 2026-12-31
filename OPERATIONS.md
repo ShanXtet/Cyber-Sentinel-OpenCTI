@@ -112,7 +112,8 @@ docker compose -f docker-compose.opensearch.yml --profile knowledge up -d --buil
 ## OSINT
 
 Left menu: **OSINT**, then **Domain Intelligence** (`http://SERVER_IP:9080/dashboard/osint/domain`),
-**IP Intelligence** (`/dashboard/osint/ip`), or **Website Fingerprint** (`/dashboard/osint/web`).
+**IP Intelligence** (`/dashboard/osint/ip`), **Website Fingerprint** (`/dashboard/osint/web`),
+or **IOC Intelligence** (`/dashboard/osint/ioc`).
 Set `VIRUSTOTAL_API_KEY` and `ABUSEIPDB_API_KEY` in `.env` for reputation data. Guide: [`OSINT.md`](./OSINT.md)
 
 ```bash

@@ -1,17 +1,21 @@
 # OSINT
 
 The **OSINT** menu sits below **Knowledge** in the OpenCTI left menu.
-It has three pages: **Domain Intelligence**, **IP Intelligence**, and **Website Fingerprint**.
+It has four pages: **Domain Intelligence**, **IP Intelligence**, **Website Fingerprint**,
+and **IOC Intelligence**.
 
 Click an IP address on the domain page, or a domain on the IP page, to open it
 on the other page. Typing an IP address on the domain page (or a domain on the
-IP page) also switches pages.
+IP page) also switches pages. Typing a full URL or a file hash on the domain
+or IP page opens **IOC Intelligence**. Typing a domain or IP address on
+**IOC Intelligence** opens the matching page.
 
 ## Domain Intelligence
 
 `http://192.168.11.56:9080/dashboard/osint/domain`
 
-Enter a domain, a full URL, or a defanged indicator such as `example[.]com`.
+Enter a domain, or a defanged indicator such as `example[.]com`.
+A full URL opens **IOC Intelligence** instead.
 You can also link straight to a result with `?q=example.com`.
 
 | Card | Source |
@@ -77,6 +81,31 @@ site owner can see the server's public IP address and the user agent
   [wappalyzergo](https://github.com/projectdiscovery/wappalyzergo) (MIT license,
   see `platform-custom/osint/fingerprints.LICENSE.txt`).
 
+## IOC Intelligence
+
+`http://192.168.11.56:9080/dashboard/osint/ioc`
+
+Enter one http or https URL, or one MD5, SHA-1, or SHA-256 hash.
+Defanged URLs such as `hxxps://example[.]com/path` also work.
+You can link straight to a result with `?q=` and the URL or hash.
+
+| Card | Source |
+|---|---|
+| Reputation | VirusTotal (needs `VIRUSTOTAL_API_KEY`) |
+| URL details or File details | VirusTotal |
+| Threat reports | AlienVault OTX (works without a key) |
+| In OpenCTI | Matching URL or file observables, indicators, incidents, and reports |
+
+- The URL is not opened, and the file is not uploaded. Only the URL or hash is
+  sent to VirusTotal and AlienVault OTX.
+- VirusTotal is asked only for a record it already has. A URL that nobody has
+  submitted shows no VirusTotal result.
+- A domain or IP address typed on this page opens Domain Intelligence or
+  IP Intelligence. From a URL result, the host name opens that page too.
+- Private, reserved, and internal addresses are rejected. URLs that contain a
+  user name or password are rejected.
+- No extra API key is required beyond `VIRUSTOTAL_API_KEY`.
+
 ## Start on the Ubuntu server
 
 Add the VirusTotal and AbuseIPDB keys to `/opt/Cyber-Sentinel-OpenCTI/.env` if they are missing,
@@ -112,12 +141,14 @@ Run `docker compose up -d opencti` after changing these.
 - Lookups run inside the `opencti` container on the same port, under
   `/cs-osint/api/`. API keys stay on the server.
 - Only signed-in OpenCTI users with knowledge access can run lookups.
-- Domain and IP lookups are passive and never contact the target. Website
+- Domain, IP, and IOC lookups are passive and never contact the target. Website
   Fingerprint does contact it. Nothing is written to OpenCTI.
-- The domain or address you enter is sent to the public sources listed above.
-  Internal names such as `.local`, `.lan`, `.corp`, and `.internal` are rejected.
+- The domain, address, URL, or hash you enter is sent to the public sources
+  listed above. Internal names such as `.local`, `.lan`, `.corp`, and
+  `.internal` are rejected.
 - The free VirusTotal key allows about 4 requests per minute and 500 per day.
-  Each uncached lookup uses one. Refresh reuses results younger than one minute.
+  Each uncached lookup uses one, including one IOC lookup. Refresh reuses
+  results younger than one minute.
 - Each user can start about 12 uncached lookups per minute.
 - Subdomains come from current certificates only. Large domains show a partial
   list, marked with `+`.
@@ -129,6 +160,7 @@ Run `docker compose up -d opencti` after changing these.
 - `platform-custom/osint/domain.cjs`: domain lookups and shared helpers
 - `platform-custom/osint/ip.cjs`: IP lookups
 - `platform-custom/osint/web.cjs`: website fetching and checks
+- `platform-custom/osint/ioc.cjs`: URL and file-hash lookups
 - `platform-custom/osint/detect.cjs` and `fingerprints.json`: technology detection
 - `platform-custom/osint/api.cjs`: session check, cache, and rate limit
 - `platform-custom/osint/hook.cjs` and `install.cjs`: attach the API to OpenCTI

@@ -208,7 +208,7 @@ Home stays the OpenCTI dashboard. See [KNOWLEDGE.md](./KNOWLEDGE.md).
 
 Built into the same `opencti` image, so no extra container is needed.
 Set `VIRUSTOTAL_API_KEY` and `ABUSEIPDB_API_KEY` in `.env`, then rebuild `opencti` as above.
-Open `http://SERVER_IP:9080/dashboard/osint/domain`, `/dashboard/osint/ip`, or `/dashboard/osint/web`. See [OSINT.md](./OSINT.md).
+Open `http://SERVER_IP:9080/dashboard/osint/domain`, `/dashboard/osint/ip`, `/dashboard/osint/web`, or `/dashboard/osint/ioc`. See [OSINT.md](./OSINT.md).
 
 ---
 
