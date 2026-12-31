@@ -19,7 +19,15 @@
     intro: "Enter an IPv4 or IPv6 address to see its reputation, location, network owner, open ports, hosted domains and related OpenCTI records.",
     notice: "Lookups are sent to AbuseIPDB, VirusTotal, Shodan, AlienVault OTX, ipwho.is, HackerTarget, public DNS resolvers and the address registry. The address itself is not contacted.",
   };
-  const PAGES = [DOMAIN, IP];
+  const WEB = {
+    id: "web", path: ROOT + "/web", title: "Website Fingerprint", label: "Website",
+    sections: ["site"], recentKey: "cs-osint-recent-sites",
+    placeholder: "Enter a website, e.g. example.com", observables: DOMAIN.observables,
+    heading: "Fingerprint a website",
+    intro: "Enter a website to see the CMS and technologies it uses, its security headers, SSL certificate and cookies.",
+    notice: "Unlike the other OSINT pages, this one visits the website directly from the OpenCTI server, so the site owner can see the server's IP address.",
+  };
+  const PAGES = [DOMAIN, IP, WEB];
   let page = DOMAIN;
   const parentClass =
     "bg-transparent p-0 m-0 box-border no-underline cursor-pointer group relative flex w-full shrink-0 items-center gap-2 h-9 pl-4 pr-2 min-w-0 overflow-hidden [&>*]:min-w-0 [&>*]:truncate transition-colors font-content-base text-content-base leading-normal tracking-content-base text-default-primary border-2 border-transparent hover:bg-elevation-highlight focus-visible:outline-none focus-visible:border-filigran-brand-primary";
@@ -101,8 +109,8 @@
   function hrefFor(target, name) {
     return target.path + (name ? "?q=" + encodeURIComponent(name) : "");
   }
-  function linkTo(target, name, cls) {
-    return '<a ' + (cls ? 'class="' + cls + '" ' : "") + 'href="' + hrefFor(target, name) + '" data-lookup="' + esc(name) + '" data-page="' + target.id + '">' + esc(name) + "</a>";
+  function linkTo(target, name, cls, label) {
+    return '<a ' + (cls ? 'class="' + cls + '" ' : "") + 'href="' + hrefFor(target, name) + '" data-lookup="' + esc(name) + '" data-page="' + target.id + '">' + esc(label || name) + "</a>";
   }
   function domainLink(name) { return linkTo(DOMAIN, name); }
   function ipLink(name) { return linkTo(IP, name); }
@@ -151,17 +159,28 @@
   function nodes(conn) {
     return ((conn && conn.edges) || []).map(function (e) { return e.node; });
   }
+  function hostOf(value) {
+    try { return new URL(value).hostname; } catch (e) { return value; }
+  }
+  function shortSite(value) {
+    return value.replace(/^https:\/\//, "").replace(/\/$/, "");
+  }
   async function loadOpenCTI(name, signal) {
+    let kind = page;
+    if (page === WEB) {
+      name = hostOf(name);
+      kind = looksLikeIp(name) ? IP : DOMAIN;
+    }
     const search = '"' + name + '"';
     const d = await gql(
       "query($v: FilterGroup, $n: FilterGroup, $s: String){" +
-      ' stixCyberObservables(types:' + page.observables + ', filters:$v, first:5){ edges { node { id observable_value entity_type x_opencti_score objectLabel { value } } } }' +
+      ' stixCyberObservables(types:' + kind.observables + ', filters:$v, first:5){ edges { node { id observable_value entity_type x_opencti_score objectLabel { value } } } }' +
       " indicators(filters:$n, first:5){ edges { node { id name x_opencti_score objectLabel { value } } } }" +
       " incidents(search:$s, first:10){ edges { node { id name description first_seen created } } }" +
       " reports(search:$s, first:10, orderBy: published, orderMode: desc){ edges { node { id name description published } } } }",
       { v: eq("value", name), n: eq("name", name), s: search }, signal
     );
-    const exact = page !== IP
+    const exact = kind !== IP
       ? new RegExp("(^|[^a-z0-9-])" + name.replace(/\./g, "\\.") + "($|[^a-z0-9-]|\\.(?![a-z0-9]))", "i")
       : name.indexOf(":") === -1
         ? new RegExp("(^|[^0-9.])" + name.replace(/\./g, "\\.") + "($|[^0-9.]|\\.(?!\\d))")
@@ -233,7 +252,7 @@
         results[s] = r;
         if (!domain && r[page.id]) {
           domain = r[page.id];
-          saveRecent([domain].concat(recent().filter(function (x) { return x !== domain; })));
+          if (page !== WEB || r.status === "ok") saveRecent([domain].concat(recent().filter(function (x) { return x !== domain; })));
           if (field && document.activeElement !== field) field.value = domain;
           if (requested !== domain) {
             requested = domain;
@@ -322,6 +341,7 @@
   }
   function summary() {
     if (page === IP) return ipSummary();
+    if (page === WEB) return webSummary();
     const vt = data("virustotal"), reg = data("registration"), dns = data("dns"), otx = data("otx");
     const out = [vtStat()];
     const created = (reg && reg.created) || (vt && vt.created) || "";
@@ -509,10 +529,154 @@
     }
     return out;
   }
+  // ---------- Website cards ----------
+  function techName(t) { return t.name + (t.version ? " " + t.version : ""); }
+  function techIn(w, cats) {
+    for (let i = 0; i < cats.length; i += 1) {
+      const hits = w.technologies.filter(function (t) { return t.categories.indexOf(cats[i]) !== -1; });
+      const best = hits.find(function (t) { return !t.implied; }) || hits[0];
+      if (best) return best;
+    }
+    return null;
+  }
+  function daysLeft(value) {
+    const d = new Date(value);
+    return value && !isNaN(d) ? Math.floor((d.getTime() - Date.now()) / 86400000) : null;
+  }
+  function webSummary() {
+    const w = data("site");
+    if (!w) {
+      return pending("site") ? '<div class="cs-o-stats">' + ["Platform", "Server / hosting", "Security checks", "Certificate"].map(function (l) { return wait("site", l); }).join("") + "</div>" : "";
+    }
+    const plat = techIn(w, ["CMS", "Ecommerce", "Blogs", "Static site generator", "Page builders", "Web frameworks", "JavaScript frameworks"]);
+    const srv = techIn(w, ["Web servers", "Reverse proxies", "CDN", "PaaS", "Hosting"]);
+    const passed = w.checks.filter(function (c) { return c.state === "pass"; }).length;
+    const left = w.cert ? daysLeft(w.cert.validTo) : null;
+    let cert = stat("Certificate", "None", "bad", "No HTTPS");
+    if (w.cert) {
+      if (!w.cert.trusted) cert = stat("Certificate", "Invalid", "bad", certProblem(w.cert.problem));
+      else cert = stat("Certificate", left === null ? "Valid" : left + " days", left !== null && left < 14 ? "warn" : "good", "Until expiry");
+    }
+    return '<div class="cs-o-stats">' +
+      stat("Platform", plat ? plat.name : "-", "text", plat ? (plat.version ? plat.version + " · " : "") + plat.category : "No CMS or framework detected") +
+      stat("Server / hosting", srv ? srv.name : w.server || "-", "text", srv ? (srv.version ? srv.version + " · " : "") + srv.category : w.server ? "From Server header" : "Not disclosed") +
+      stat("Security checks", passed + " / " + w.checks.length, passed >= 6 ? "good" : passed >= 3 ? "warn" : "bad", "Checks passed") +
+      cert + "</div>";
+  }
+  function certProblem(code) {
+    const known = { CERT_HAS_EXPIRED: "Expired", DEPTH_ZERO_SELF_SIGNED_CERT: "Self-signed", SELF_SIGNED_CERT_IN_CHAIN: "Self-signed chain", ERR_TLS_CERT_ALTNAME_INVALID: "Name mismatch", UNABLE_TO_VERIFY_LEAF_SIGNATURE: "Incomplete chain", UNABLE_TO_GET_ISSUER_CERT_LOCALLY: "Unknown issuer" };
+    return known[code] || code || "Not trusted";
+  }
+  function techRows(w) {
+    const needle = subFilter.trim().toLowerCase();
+    const shown = w.technologies.filter(function (t) {
+      return !needle || (t.name + " " + t.categories.join(" ") + " " + t.version).toLowerCase().indexOf(needle) !== -1;
+    });
+    if (!shown.length) return '<tr><td colspan="4" class="cs-o-muted">No results found.</td></tr>';
+    return shown.map(function (t) {
+      const name = t.website ? '<a href="' + esc(t.website) + '" target="_blank" rel="noopener noreferrer">' + esc(t.name) + "</a>" : esc(t.name);
+      const how = t.evidence.join(", ") + (t.confidence < 100 ? " (" + Number(t.confidence) + "%)" : "");
+      return '<tr><td title="' + esc(t.description || t.name) + '">' + name + "</td><td>" + dash(t.version) + '</td><td title="' + esc(t.categories.join(", ")) + '">' + chip(t.category) +
+        '</td><td class="cs-o-muted" title="' + esc(how) + '">' + esc(how) + "</td></tr>";
+    }).join("");
+  }
+  function techBody(w) {
+    if (w.detectError) return '<div class="cs-o-state cs-o-state-error">' + esc(w.detectError) + "</div>";
+    if (!w.technologies.length) return '<div class="cs-o-state">No known technologies detected on this page.</div>';
+    return '<div class="cs-o-subbar"><label class="cs-o-search cs-o-small">' + searchIcon + '<input id="cs-o-subq" placeholder="Filter technologies..." aria-label="Filter technologies" autocomplete="off" value="' + esc(subFilter) + '"></label>' +
+      '<span class="cs-o-muted">' + w.technologies.length + " detected</span></div>" +
+      '<div class="cs-o-scroll cs-o-tall"><table><thead><tr><th>Technology</th><th class="cs-o-date">Version</th><th>Category</th><th>Detected from</th></tr></thead><tbody id="cs-o-subrows">' + techRows(w) + "</tbody></table></div>";
+  }
+  function statusTone(code) { return code < 300 ? "good" : code < 400 ? "warn" : "bad"; }
+  function siteBody(w) {
+    const isIp = looksLikeIp(w.host);
+    const chain = w.chain.length > 1 ? '<div class="cs-o-group cs-o-top"><h4>Redirects</h4><ol class="cs-o-chain">' + w.chain.map(function (c) {
+      return "<li>" + chip(c.status, statusTone(c.status)) + " " + esc(c.url) + "</li>";
+    }).join("") + "</ol></div>" : "";
+    return facts(present([
+      ["Title", dash(w.title)],
+      ["Status", chip("HTTP " + w.statusCode, statusTone(w.statusCode))],
+      ["Final URL", esc(w.url)],
+      ["Host", isIp ? ipLink(w.host) : domainLink(w.host)],
+      ["IP address", isIp ? null : ipLink(w.ip)],
+      ["Response time", esc(count(w.ms) + " ms")],
+      ["Page size", esc(count(Math.round(w.bytes / 1024)) + " KB" + (w.truncated ? " (truncated)" : ""))],
+      opt("Language", w.language),
+      opt("Generator", w.generator),
+      opt("Server header", w.server),
+      opt("Description", w.description),
+    ])) + chain;
+  }
+  function checksBody(w) {
+    const label = { pass: ["Pass", "good"], warn: ["Review", "warn"], fail: ["Missing", "bad"] };
+    return '<table class="cs-o-wrap"><tbody>' + w.checks.map(function (c) {
+      const l = c.state === "fail" && c.value !== "Missing" && c.value.indexOf("Missing ") !== 0 ? ["Fail", "bad"] : label[c.state] || label.warn;
+      return '<tr><td class="cs-o-narrow">' + chip(l[0], l[1]) + "</td><td><strong>" + esc(c.name) + '</strong><div class="cs-o-muted cs-o-clip" title="' + esc(c.value) + '">' + esc(c.value) + "</div></td></tr>";
+    }).join("") + "</tbody></table>";
+  }
+  function certBody(w) {
+    const c = w.cert;
+    if (!c) return '<div class="cs-o-state">This page was served without HTTPS.</div>';
+    const sans = c.sans.length ? '<div class="cs-o-group cs-o-top"><h4>Covered names (' + count(c.sanTotal) + ')</h4><div class="cs-o-scroll"><span class="cs-o-chips">' + c.sans.map(function (s) {
+      return s.indexOf("*") === -1 ? linkTo(DOMAIN, s, "cs-o-chip") : chip(s);
+    }).join("") + "</span></div></div>" : "";
+    return '<div class="cs-o-chips cs-o-gap">' + (c.trusted ? chip("Trusted", "good") : chip(certProblem(c.problem), "bad")) + (c.protocol ? chip(c.protocol, /1\.[23]$/.test(c.protocol) ? "good" : "warn") : "") + "</div>" +
+      facts(present([
+        ["Issued to", dash(c.subject)],
+        opt("Organization", c.organization),
+        ["Issuer", dash(c.issuer)],
+        ["Valid from", dash(fmtDate(c.validFrom))],
+        ["Valid until", dash(fmtDate(c.validTo))],
+        ["Cipher", dash(c.cipher)],
+        ["SHA-256 fingerprint", c.fingerprint ? '<span class="cs-o-mono">' + esc(c.fingerprint) + "</span>" : null],
+      ])) + sans;
+  }
+  function cookiesBody(w) {
+    if (!w.cookies.length) return '<div class="cs-o-state">The server set no cookies.</div>';
+    return '<div class="cs-o-scroll"><table><thead><tr><th>Name</th><th>Flags</th></tr></thead><tbody>' + w.cookies.map(function (c) {
+      return '<tr><td title="' + esc(c.name) + '">' + esc(c.name) + '</td><td><span class="cs-o-chips">' + chip(c.secure ? "Secure" : "No Secure", c.secure ? "good" : "warn") +
+        chip(c.httpOnly ? "HttpOnly" : "No HttpOnly", c.httpOnly ? "good" : "") + (c.sameSite ? chip("SameSite=" + c.sameSite) : "") + "</span></td></tr>";
+    }).join("") + "</tbody></table></div>";
+  }
+  function externalBody(w) {
+    if (!w.external.length) return '<div class="cs-o-state">No scripts or frames loaded from other hosts.</div>';
+    return '<div class="cs-o-scroll"><span class="cs-o-chips">' + w.external.map(function (h) { return linkTo(DOMAIN, h, "cs-o-chip"); }).join("") + "</span></div>";
+  }
+  function headersBody(w) {
+    return '<div class="cs-o-scroll cs-o-tall"><table class="cs-o-wrap"><tbody>' + w.headers.map(function (h) {
+      return '<tr><td class="cs-o-key">' + esc(h.name) + '</td><td class="cs-o-muted">' + esc(h.value) + "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+  }
+  function webCard(id, title, body, wide) {
+    return card("site", title, body, "", wide).replace('data-section="site"', 'data-section="' + id + '"');
+  }
+  function webCards() {
+    const w = data("site");
+    if (!w) return card("site", "Website", siteBody, "", true) + (domain || pending("opencti") ? card("opencti", "In OpenCTI", ctiBody, "", true) : "");
+    return (w.note ? '<div class="cs-o-alert cs-o-notice cs-o-wide">' + esc(w.note) + "</div>" : "") +
+      webCard("tech", "Technologies", techBody, true) +
+      webCard("site", "Overview", siteBody) +
+      webCard("checks", "Security checks", checksBody) +
+      webCard("cert", "SSL certificate", certBody) +
+      webCard("cookies", "Cookies", cookiesBody) +
+      webCard("external", "Third-party hosts", externalBody) +
+      card("opencti", "In OpenCTI", ctiBody) +
+      webCard("headers", "Response headers", headersBody, true);
+  }
+
   function externalLinks(name) {
+    if (page === WEB) {
+      const host = hostOf(name);
+      const isIp = looksLikeIp(host);
+      return linkTo(isIp ? IP : DOMAIN, host, "cs-o-ext", isIp ? "IP Intelligence" : "Domain Intelligence") +
+        ext("https://securityheaders.com/?q=" + encodeURIComponent(name) + "&followRedirects=on", "Security Headers") +
+        (isIp ? "" : ext("https://www.ssllabs.com/ssltest/analyze.html?d=" + encodeURIComponent(host) + "&hideResults=on", "SSL Labs") +
+          ext("https://builtwith.com/" + encodeURIComponent(host), "BuiltWith") +
+          ext("https://web.archive.org/web/*/" + encodeURIComponent(host), "Wayback Machine"));
+    }
     const enc = encodeURIComponent(name);
     if (page !== IP) {
-      return ext("https://www.virustotal.com/gui/domain/" + enc, "VirusTotal") + ext("https://otx.alienvault.com/indicator/domain/" + enc, "OTX") +
+      return linkTo(WEB, name, "cs-o-ext", "Fingerprint") + ext("https://www.virustotal.com/gui/domain/" + enc, "VirusTotal") + ext("https://otx.alienvault.com/indicator/domain/" + enc, "OTX") +
         ext("https://urlscan.io/domain/" + enc, "urlscan.io") + ext("https://crt.sh/?q=" + enc, "crt.sh") + ext("https://web.archive.org/web/*/" + enc, "Wayback Machine");
     }
     const raw = enc.replace(/%3A/g, ":");
@@ -521,6 +685,7 @@
       ext("https://otx.alienvault.com/indicator/ip/" + raw, "OTX") + ext("https://urlscan.io/ip/" + raw, "urlscan.io");
   }
   function cards() {
+    if (page === WEB) return webCards();
     if (page === IP) {
       return card("abuseipdb", "Abuse reports (AbuseIPDB)", abuseBody) +
         card("virustotal", "Reputation (VirusTotal)", vtBody) +
@@ -549,7 +714,7 @@
     return '<div class="cs-o-empty"><h2>' + esc(page.heading) + "</h2><p>" + esc(page.intro) + "</p>" +
       '<p class="cs-o-muted">' + esc(page.notice) + "</p>" +
       (list.length ? '<div class="cs-o-recent"><div><strong>Recent lookups</strong> <button type="button" class="cs-o-linkbtn" id="cs-o-clear">Clear</button></div><div class="cs-o-chips">' +
-        list.map(function (n) { return linkTo(page, n, "cs-o-chip"); }).join("") + "</div></div>" : "") + "</div>";
+        list.map(function (n) { return linkTo(page, n, "cs-o-chip", page === WEB ? shortSite(n) : ""); }).join("") + "</div></div>" : "") + "</div>";
   }
   function render() {
     const out = $("#cs-o-out");
@@ -572,7 +737,7 @@
     const name = domain || requested;
     const links = domain ? '<div class="cs-o-links">' + externalLinks(name) + "</div>" : "";
     const fetched = Object.keys(results).map(function (k) { return results[k].fetchedAt; }).filter(Boolean).sort()[0];
-    out.innerHTML = '<div class="cs-o-head"><div><h2>' + esc(name) + '</h2><span class="cs-o-muted">' +
+    out.innerHTML = '<div class="cs-o-head"><div><h2>' + esc(page === WEB ? shortSite(name) : name) + '</h2><span class="cs-o-muted">' +
       (busy ? "Looking up…" : fetched ? "Checked " + esc(new Date(fetched).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "") +
       "</span></div>" + links + "</div>" + summary() + '<div class="cs-o-grid">' +
       cards() + "</div>";
@@ -586,7 +751,7 @@
     const blob = new Blob([JSON.stringify(Object.assign({ [page.id]: domain }, { exportedAt: new Date().toISOString(), results: results }), null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "osint-" + domain.replace(/:/g, "-") + ".json";
+    a.download = "osint-" + (page === WEB ? "web-" + hostOf(domain) : domain.replace(/:/g, "-")) + ".json";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -628,7 +793,7 @@
     out.addEventListener("click", function (ev) {
       const t = ev.target;
       const link = t.closest("[data-lookup]");
-      if (link && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); out.scrollTop = 0; go(link.dataset.lookup, link.dataset.page === "ip" ? IP : DOMAIN); return; }
+      if (link && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); out.scrollTop = 0; go(link.dataset.lookup, PAGES.find(function (p) { return p.id === link.dataset.page; }) || DOMAIN); return; }
       const again = t.closest("[data-retry]");
       if (again) { retry(again.dataset.retry); return; }
       const tab = t.closest("[data-dns]");
@@ -638,6 +803,10 @@
     out.addEventListener("input", function (ev) {
       if (ev.target.id !== "cs-o-subq") return;
       subFilter = ev.target.value;
+      if (page === WEB) {
+        if (data("site")) $("#cs-o-subrows").innerHTML = techRows(data("site"));
+        return;
+      }
       const items = hostList();
       if (items) $("#cs-o-subrows").innerHTML = subRows(items);
     });

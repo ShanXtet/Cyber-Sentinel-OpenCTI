@@ -1,7 +1,7 @@
 # OSINT
 
 The **OSINT** menu sits below **Knowledge** in the OpenCTI left menu.
-It has two pages, **Domain Intelligence** and **IP Intelligence**.
+It has three pages: **Domain Intelligence**, **IP Intelligence**, and **Website Fingerprint**.
 
 Click an IP address on the domain page, or a domain on the IP page, to open it
 on the other page. Typing an IP address on the domain page (or a domain on the
@@ -51,6 +51,32 @@ such as `1[.]2[.]3[.]4` also work. Private and reserved addresses are rejected.
   from VirusTotal, which uses one more VirusTotal request.
 - The free AbuseIPDB plan allows 1,000 checks per day.
 
+## Website Fingerprint
+
+`http://192.168.11.56:9080/dashboard/osint/web`
+
+Enter a website or click **Fingerprint** on a Domain Intelligence result.
+The page shows detected technologies (CMS, frameworks, web server, analytics),
+redirects, security header checks, the SSL certificate, cookie flags,
+third-party hosts, and response headers. No API key is needed.
+
+**This lookup contacts the website directly from the OpenCTI server.** The
+site owner can see the server's public IP address and the user agent
+`Cyber-Sentinel-OSINT/1.0`.
+
+- Only one page is fetched, following up to 5 redirects and reading up to 1 MB.
+- Only ports 80 and 443 on public IPv4 addresses are allowed. Private and
+  reserved addresses are refused, including after a redirect.
+- Add your organisation's own public ranges to `OSINT_BLOCKED_RANGES` so they
+  cannot be reached this way.
+- JavaScript is not executed, so some technologies on single-page apps are
+  missed. Sites with bot protection may return only an access-denied page.
+- "Implied by" means the technology is assumed from another one, such as PHP
+  from WordPress.
+- Fingerprints are a trimmed copy of
+  [wappalyzergo](https://github.com/projectdiscovery/wappalyzergo) (MIT license,
+  see `platform-custom/osint/fingerprints.LICENSE.txt`).
+
 ## Start on the Ubuntu server
 
 Add the VirusTotal and AbuseIPDB keys to `/opt/Cyber-Sentinel-OpenCTI/.env` if they are missing,
@@ -75,6 +101,8 @@ Hard-refresh the browser with **Ctrl+F5**.
 | `ABUSEIPDB_API_KEY` | empty | Enables the abuse reports card. The same key is used by `connector-abuseipdb-ipblacklist` |
 | `ALIENVAULT_API_KEY` | empty | Optional OTX key |
 | `OSINT_CACHE_MINUTES` | `60` | How long results are reused |
+| `OSINT_WEB_ENABLED` | `true` | `false` turns off Website Fingerprint lookups |
+| `OSINT_BLOCKED_RANGES` | empty | Comma-separated IPv4 ranges Website Fingerprint must not contact |
 | `OSINT_ENABLED` | `true` | `false` turns off lookups. The menu stays visible |
 
 Run `docker compose up -d opencti` after changing these.
@@ -84,8 +112,8 @@ Run `docker compose up -d opencti` after changing these.
 - Lookups run inside the `opencti` container on the same port, under
   `/cs-osint/api/`. API keys stay on the server.
 - Only signed-in OpenCTI users with knowledge access can run lookups.
-- Lookups are passive. The domain or address itself is never contacted, and
-  nothing is written to OpenCTI.
+- Domain and IP lookups are passive and never contact the target. Website
+  Fingerprint does contact it. Nothing is written to OpenCTI.
 - The domain or address you enter is sent to the public sources listed above.
   Internal names such as `.local`, `.lan`, `.corp`, and `.internal` are rejected.
 - The free VirusTotal key allows about 4 requests per minute and 500 per day.
@@ -100,5 +128,7 @@ Run `docker compose up -d opencti` after changing these.
 - `platform-custom/osint-embed.js` and `osint-embed.css`: menu and pages
 - `platform-custom/osint/domain.cjs`: domain lookups and shared helpers
 - `platform-custom/osint/ip.cjs`: IP lookups
+- `platform-custom/osint/web.cjs`: website fetching and checks
+- `platform-custom/osint/detect.cjs` and `fingerprints.json`: technology detection
 - `platform-custom/osint/api.cjs`: session check, cache, and rate limit
 - `platform-custom/osint/hook.cjs` and `install.cjs`: attach the API to OpenCTI

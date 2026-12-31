@@ -24,7 +24,7 @@ function blockList(type, ranges) {
   return blocks;
 }
 const RESERVED4 = blockList("ipv4", ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
-  "192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3"]);
+  "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3"]);
 const GLOBAL6 = blockList("ipv6", ["2000::/3"]);
 const RESERVED6 = blockList("ipv6", ["2001:db8::/32", "2001::/23", "2002::/16", "3fff::/20"]);
 
@@ -290,4 +290,4 @@ const SECTIONS = {
   hosts: lookupHosts,
 };
 
-module.exports = { SECTIONS, normalizeIp, parseIpRdap, reverseName, cpeName, geoFallback };
+module.exports = { SECTIONS, normalizeIp, parseIpRdap, reverseName, cpeName, geoFallback, RESERVED4 };

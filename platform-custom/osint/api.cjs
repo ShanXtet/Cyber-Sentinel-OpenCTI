@@ -5,9 +5,11 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const domainLookup = require("./domain.cjs");
 const ipLookup = require("./ip.cjs");
+const webLookup = require("./web.cjs");
 const { LookupError } = domainLookup;
 
 const ROUTES = {
+  web: { field: "web", sections: webLookup.SECTIONS, normalize: webLookup.normalizeSite },
   domain: { field: "domain", sections: domainLookup.SECTIONS, normalize: domainLookup.normalizeDomain },
   ip: { field: "ip", sections: ipLookup.SECTIONS, normalize: ipLookup.normalizeIp },
 };

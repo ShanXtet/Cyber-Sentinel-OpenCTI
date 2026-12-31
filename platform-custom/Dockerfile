@@ -20,5 +20,5 @@ COPY knowledge-embed.css /opt/opencti/public/assets/cyber-sentinel-knowledge.css
 COPY osint-embed.js /opt/opencti/public/assets/cyber-sentinel-osint.js
 COPY osint-embed.css /opt/opencti/public/assets/cyber-sentinel-osint.css
 # OSINT lookups are served on OpenCTI's own port under /cs-osint/api/
-COPY osint/*.cjs /opt/cs-osint/
+COPY osint/ /opt/cs-osint/
 RUN node /opt/cs-osint/install.cjs /opt/opencti/build
