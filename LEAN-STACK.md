@@ -204,11 +204,11 @@ docker compose -f docker-compose.opensearch.yml --profile knowledge up -d --buil
 Open `http://SERVER_IP:9080/dashboard/knowledge/sanctions` (left menu: **Knowledge**, then a subtitle).
 Home stays the OpenCTI dashboard. See [KNOWLEDGE.md](./KNOWLEDGE.md).
 
-## OSINT: Domain Intelligence
+## OSINT: Domain and IP Intelligence
 
 Built into the same `opencti` image, so no extra container is needed.
-Set `VIRUSTOTAL_API_KEY` in `.env`, then rebuild `opencti` as above.
-Open `http://SERVER_IP:9080/dashboard/osint/domain`. See [OSINT.md](./OSINT.md).
+Set `VIRUSTOTAL_API_KEY` and `ABUSEIPDB_API_KEY` in `.env`, then rebuild `opencti` as above.
+Open `http://SERVER_IP:9080/dashboard/osint/domain` or `/dashboard/osint/ip`. See [OSINT.md](./OSINT.md).
 
 ---
 

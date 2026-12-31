@@ -3,9 +3,24 @@
   window.__csOsintEmbed = true;
 
   const ROOT = "/dashboard/osint";
-  const PAGES = [{ id: "domain", path: ROOT + "/domain", title: "Domain Intelligence" }];
-  const SECTIONS = ["dns", "registration", "virustotal", "otx", "subdomains"];
-  const RECENT_KEY = "cs-osint-recent-domains";
+  const DOMAIN = {
+    id: "domain", path: ROOT + "/domain", title: "Domain Intelligence", label: "Domain",
+    sections: ["dns", "registration", "virustotal", "otx", "subdomains"], recentKey: "cs-osint-recent-domains",
+    placeholder: "Enter a domain, e.g. example.com", observables: '["Domain-Name","Hostname"]',
+    heading: "Look up a domain",
+    intro: "Enter a domain or paste a URL to see its reputation, registration, DNS records, subdomains and related OpenCTI records.",
+    notice: "Lookups are sent to VirusTotal, AlienVault OTX, public DNS resolvers, the domain registry and certificate transparency logs. The domain itself is not contacted.",
+  };
+  const IP = {
+    id: "ip", path: ROOT + "/ip", title: "IP Intelligence", label: "IP address",
+    sections: ["abuseipdb", "virustotal", "network", "registration", "shodan", "otx", "hosts"], recentKey: "cs-osint-recent-ips",
+    placeholder: "Enter an IP address, e.g. 8.8.8.8", observables: '["IPv4-Addr","IPv6-Addr"]',
+    heading: "Look up an IP address",
+    intro: "Enter an IPv4 or IPv6 address to see its reputation, location, network owner, open ports, hosted domains and related OpenCTI records.",
+    notice: "Lookups are sent to AbuseIPDB, VirusTotal, Shodan, AlienVault OTX, ipwho.is, HackerTarget, public DNS resolvers and the address registry. The address itself is not contacted.",
+  };
+  const PAGES = [DOMAIN, IP];
+  let page = DOMAIN;
   const parentClass =
     "bg-transparent p-0 m-0 box-border no-underline cursor-pointer group relative flex w-full shrink-0 items-center gap-2 h-9 pl-4 pr-2 min-w-0 overflow-hidden [&>*]:min-w-0 [&>*]:truncate transition-colors font-content-base text-content-base leading-normal tracking-content-base text-default-primary border-2 border-transparent hover:bg-elevation-highlight focus-visible:outline-none focus-visible:border-filigran-brand-primary";
   const childClass =
@@ -83,8 +98,21 @@
   function ext(href, label) {
     return '<a class="cs-o-ext" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(label) + " " + externalIcon + "</a>";
   }
-  function domainLink(name) {
-    return '<a href="' + PAGES[0].path + "?q=" + encodeURIComponent(name) + '" data-lookup="' + esc(name) + '">' + esc(name) + "</a>";
+  function hrefFor(target, name) {
+    return target.path + (name ? "?q=" + encodeURIComponent(name) : "");
+  }
+  function linkTo(target, name, cls) {
+    return '<a ' + (cls ? 'class="' + cls + '" ' : "") + 'href="' + hrefFor(target, name) + '" data-lookup="' + esc(name) + '" data-page="' + target.id + '">' + esc(name) + "</a>";
+  }
+  function domainLink(name) { return linkTo(DOMAIN, name); }
+  function ipLink(name) { return linkTo(IP, name); }
+  function links(values, make) {
+    return values && values.length ? '<span class="cs-o-stack">' + values.map(make).join("") + "</span>" : dash("");
+  }
+  function count(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function looksLikeIp(text) {
+    const t = text.toLowerCase().replace(/^hxxp/, "http").replace(/\[\.\]|\(\.\)|\{\.\}/g, ".").replace(/\[:\]/g, ":").replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
+    return /^\d{1,3}(\.\d{1,3}){3}([:/?#]|$)/.test(t) || /^\[?[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.]*(\]|$|\/)/.test(t);
   }
   function facts(pairs) {
     return '<dl class="cs-o-facts">' + pairs.map(function (p) {
@@ -98,12 +126,12 @@
 
   function recent() {
     try {
-      const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+      const list = JSON.parse(localStorage.getItem(page.recentKey) || "[]");
       return Array.isArray(list) ? list.filter(function (x) { return typeof x === "string"; }) : [];
     } catch (e) { return []; }
   }
   function saveRecent(list) {
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 10))); } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(page.recentKey, JSON.stringify(list.slice(0, 10))); } catch (e) { /* storage unavailable */ }
   }
 
   // ---------- data loading ----------
@@ -127,13 +155,17 @@
     const search = '"' + name + '"';
     const d = await gql(
       "query($v: FilterGroup, $n: FilterGroup, $s: String){" +
-      ' stixCyberObservables(types:["Domain-Name","Hostname"], filters:$v, first:5){ edges { node { id observable_value entity_type x_opencti_score objectLabel { value } } } }' +
+      ' stixCyberObservables(types:' + page.observables + ', filters:$v, first:5){ edges { node { id observable_value entity_type x_opencti_score objectLabel { value } } } }' +
       " indicators(filters:$n, first:5){ edges { node { id name x_opencti_score objectLabel { value } } } }" +
       " incidents(search:$s, first:10){ edges { node { id name description first_seen created } } }" +
       " reports(search:$s, first:10, orderBy: published, orderMode: desc){ edges { node { id name description published } } } }",
       { v: eq("value", name), n: eq("name", name), s: search }, signal
     );
-    const exact = new RegExp("(^|[^a-z0-9-])" + name.replace(/\./g, "\\.") + "($|[^a-z0-9-]|\\.(?![a-z0-9]))", "i");
+    const exact = page !== IP
+      ? new RegExp("(^|[^a-z0-9-])" + name.replace(/\./g, "\\.") + "($|[^a-z0-9-]|\\.(?![a-z0-9]))", "i")
+      : name.indexOf(":") === -1
+        ? new RegExp("(^|[^0-9.])" + name.replace(/\./g, "\\.") + "($|[^0-9.]|\\.(?!\\d))")
+        : new RegExp("(^|[^a-z0-9:])" + name + "($|[^a-z0-9:])", "i");
     const mentions = function (n) { return exact.test((n.name || "") + " " + (n.description || "")); };
     const labels = function (n) { return (n.objectLabel || []).map(function (l) { return l.value; }); };
     const score = function (n) { return typeof n.x_opencti_score === "number" ? "Score " + n.x_opencti_score : ""; };
@@ -146,11 +178,13 @@
   }
   async function loadSection(section, name, refresh, signal) {
     let res;
+    const payload = { section: section, refresh: !!refresh };
+    payload[page.id] = name;
     try {
-      res = await fetch("/cs-osint/api/domain", {
+      res = await fetch("/cs-osint/api/" + page.id, {
         method: "POST", credentials: "include", signal: signal,
         headers: { "Content-Type": "application/json", "X-CS-OSINT": "1" },
-        body: JSON.stringify({ domain: name, section: section, refresh: !!refresh }),
+        body: JSON.stringify(payload),
       });
     } catch (err) {
       if (err.name === "AbortError") throw err;
@@ -184,9 +218,9 @@
     const mine = seq;
     controller = new AbortController();
     const signal = controller.signal;
-    SECTIONS.concat("opencti").forEach(function (s) { results[s] = { status: "loading" }; });
+    page.sections.concat("opencti").forEach(function (s) { results[s] = { status: "loading" }; });
     render();
-    SECTIONS.forEach(function (s) {
+    page.sections.forEach(function (s) {
       loadSection(s, input, refresh, signal).then(function (r) {
         if (mine !== seq) return;
         if (r.status === "fatal") {
@@ -197,13 +231,13 @@
           return;
         }
         results[s] = r;
-        if (!domain && r.domain) {
-          domain = r.domain;
+        if (!domain && r[page.id]) {
+          domain = r[page.id];
           saveRecent([domain].concat(recent().filter(function (x) { return x !== domain; })));
           if (field && document.activeElement !== field) field.value = domain;
           if (requested !== domain) {
             requested = domain;
-            history.replaceState(history.state, "", PAGES[0].path + "?q=" + encodeURIComponent(domain));
+            history.replaceState(history.state, "", hrefFor(page, domain));
           }
           loadOpenCTI(domain, signal).catch(function (err) {
             return { status: "error", message: err.message || "OpenCTI query failed." };
@@ -213,7 +247,7 @@
             render();
           });
         }
-        if (!domain && SECTIONS.every(function (k) { return results[k].status !== "loading"; })) {
+        if (!domain && page.sections.every(function (k) { return results[k].status !== "loading"; })) {
           results.opencti = { status: "error", message: "Not checked." };
         }
         render();
@@ -231,13 +265,13 @@
     if (!job) { run(requested, true); return; }
     job.then(function (r) {
       if (mine !== seq) return;
-      if (!domain && r.domain) { run(requested, false); return; }
+      if (!domain && r[page.id]) { run(requested, false); return; }
       results[section] = r.status === "fatal" ? { status: "error", message: r.message } : r;
       render();
     }).catch(function () {});
   }
-  function go(input) {
-    const next = PAGES[0].path + (input ? "?q=" + encodeURIComponent(input) : "");
+  function go(input, target) {
+    const next = hrefFor(target || page, input);
     if (location.pathname + location.search === next) { run(input, false); return; }
     history.pushState({}, "", next);
     sync();
@@ -259,16 +293,37 @@
   function pending(section) {
     return !results[section] || results[section].status === "loading";
   }
-  function summary() {
-    const vt = data("virustotal"), reg = data("registration"), dns = data("dns"), otx = data("otx");
-    const wait = function (s, label) { return stat(label, pending(s) ? "…" : "-", "", pending(s) ? "Loading" : "No data"); };
+  function wait(s, label) {
+    return stat(label, pending(s) ? "…" : "-", "", pending(s) ? "Loading" : "No data");
+  }
+  function vtStat() {
+    const vt = data("virustotal");
+    if (!vt) return wait("virustotal", "VirusTotal");
+    const st = vt.stats;
+    const tone = st.malicious >= 3 ? "bad" : st.malicious || st.suspicious ? "warn" : "good";
+    const word = st.malicious >= 3 ? "Malicious" : st.malicious || st.suspicious ? "Suspicious" : "No detections";
+    return stat("VirusTotal", st.malicious + " / " + st.total, tone, word);
+  }
+  function ipSummary() {
+    const ab = data("abuseipdb"), net = data("network"), vt = data("virustotal"), sh = data("shodan");
     const out = [];
-    if (vt) {
-      const st = vt.stats;
-      const tone = st.malicious >= 3 ? "bad" : st.malicious || st.suspicious ? "warn" : "good";
-      const word = st.malicious >= 3 ? "Malicious" : st.malicious || st.suspicious ? "Suspicious" : "No detections";
-      out.push(stat("VirusTotal", st.malicious + " / " + st.total, tone, word));
-    } else out.push(wait("virustotal", "VirusTotal"));
+    if (ab) {
+      const tone = ab.score >= 75 ? "bad" : ab.score >= 25 ? "warn" : "good";
+      out.push(stat("AbuseIPDB", ab.score + "%", tone, ab.total ? count(ab.total) + (ab.total === 1 ? " report" : " reports") + " in 90 days" : "No reports in 90 days"));
+    } else out.push(wait("abuseipdb", "AbuseIPDB"));
+    out.push(vtStat());
+    const country = (net && net.country) || (ab && ab.country) || (vt && vt.country) || "";
+    if (country) out.push(stat("Location", country, "text", (net && (net.city || net.isp)) || (ab && ab.isp) || (vt && vt.owner) || ""));
+    else out.push(wait("network", "Location"));
+    if (sh) out.push(stat("Open ports", String(sh.ports.length), sh.vulnTotal ? "warn" : "", sh.vulnTotal ? count(sh.vulnTotal) + " possible CVEs" : sh.ports.slice(0, 6).join(", ")));
+    else if (results.shodan && results.shodan.status === "empty") out.push(stat("Open ports", "0", "", "None seen by Shodan"));
+    else out.push(wait("shodan", "Open ports"));
+    return '<div class="cs-o-stats">' + out.join("") + "</div>";
+  }
+  function summary() {
+    if (page === IP) return ipSummary();
+    const vt = data("virustotal"), reg = data("registration"), dns = data("dns"), otx = data("otx");
+    const out = [vtStat()];
     const created = (reg && reg.created) || (vt && vt.created) || "";
     const days = ageDays(created);
     if (days !== null) out.push(stat("Domain age", ageText(days), days < 90 ? "warn" : "", days < 90 ? "Newly registered" : "Since " + fmtDate(created)));
@@ -296,14 +351,18 @@
         return "<tr><td>" + esc(d.engine) + "</td><td>" + chip(d.result || d.category, d.category === "malicious" ? "bad" : "warn") + "</td></tr>";
       }).join("") + "</tbody></table></div>"
       : "";
+    const extra = page === IP
+      ? [["Network", dash(v.network)], ["Owner", dash([v.asn, v.owner].filter(Boolean).join(" "))], ["Tags", chips(v.tags)]]
+      : [
+        ["Popularity", v.ranks.length ? esc(v.ranks.map(function (r) { return r.source + " #" + Number(r.rank).toLocaleString("en-US"); }).join(", ")) : dash("")],
+        ["Categories", chips(v.categories)],
+        ["Tags", chips(v.tags)],
+      ];
     return '<div class="cs-o-bar">' + bar + "</div>" + legend + facts([
       ["Community score", dash(v.reputation)],
       ["Community votes", esc(v.votes.harmless + " harmless, " + v.votes.malicious + " malicious")],
       ["Last analysis", dash(fmtDate(v.analyzed))],
-      ["Popularity", v.ranks.length ? esc(v.ranks.map(function (r) { return r.source + " #" + Number(r.rank).toLocaleString("en-US"); }).join(", ")) : dash("")],
-      ["Categories", chips(v.categories)],
-      ["Tags", chips(v.tags)],
-    ]) + det;
+    ].concat(extra)) + det;
   }
   function regBody(r) {
     const owner = [];
@@ -337,12 +396,14 @@
     if (!d.records.length) return mail + '<div class="cs-o-state">No DNS records found.</div>';
     return mail + tabs + '<div class="cs-o-scroll cs-o-tall"><table class="cs-o-wrap"><thead><tr><th class="cs-o-narrow">Type</th><th>Value</th><th class="cs-o-narrow">TTL</th></tr></thead><tbody>' +
       shown.map(function (r) {
-        const value = r.type === "CNAME" || r.type === "NS" ? domainLink(r.value) : esc(r.value);
+        const value = r.type === "CNAME" || r.type === "NS" ? domainLink(r.value) : r.type === "A" || r.type === "AAAA" ? ipLink(r.value) : esc(r.value);
         return "<tr><td>" + chip(r.type) + "</td><td>" + value + '</td><td class="cs-o-muted">' + dash(r.ttl) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
   }
   function otxBody(o) {
-    const head = o.allowlisted.length ? '<div class="cs-o-gap">' + chips(o.allowlisted, "good") + "</div>" : "";
+    const notes = o.notes || [];
+    const head = (o.allowlisted.length ? '<div class="cs-o-gap">' + chips(o.allowlisted, "good") + "</div>" : "") +
+      (notes.length ? '<div class="cs-o-gap">' + chips(notes) + "</div>" : "");
     if (!o.pulses.length) return head + '<div class="cs-o-state">No community threat reports.</div>';
     return head + '<div class="cs-o-scroll cs-o-tall"><table><thead><tr><th>Pulse</th><th>Malware / adversary</th><th class="cs-o-date">Modified</th></tr></thead><tbody>' +
       o.pulses.map(function (p) {
@@ -351,16 +412,131 @@
         return '<tr><td title="' + esc(p.name) + '">' + name + '</td><td title="' + esc(tags) + '">' + dash(tags) + "</td><td>" + dash(fmtDate(p.modified)) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
   }
-  function subRows(s) {
+  function hostList() {
+    const s = data(page === IP ? "hosts" : "subdomains");
+    return s ? s.hosts || s.subdomains : null;
+  }
+  function hasDates(items) {
+    return page !== IP || items.some(function (x) { return x.seen; });
+  }
+  function subRows(items) {
     const needle = subFilter.trim().toLowerCase();
-    const shown = s.subdomains.filter(function (x) { return !needle || x.name.indexOf(needle) !== -1; });
-    if (!shown.length) return '<tr><td colspan="2" class="cs-o-muted">No results found.</td></tr>';
-    return shown.map(function (x) { return "<tr><td>" + domainLink(x.name) + "</td><td>" + dash(fmtDate(x.seen)) + "</td></tr>"; }).join("");
+    const dated = hasDates(items);
+    const shown = items.filter(function (x) { return !needle || x.name.indexOf(needle) !== -1; });
+    if (!shown.length) return '<tr><td colspan="' + (dated ? 2 : 1) + '" class="cs-o-muted">No results found.</td></tr>';
+    return shown.map(function (x) { return '<tr><td title="' + esc(x.name) + '">' + domainLink(x.name) + "</td>" + (dated ? "<td>" + dash(fmtDate(x.seen)) + "</td>" : "") + "</tr>"; }).join("");
   }
   function subBody(s) {
-    return '<div class="cs-o-subbar"><label class="cs-o-search cs-o-small">' + searchIcon + '<input id="cs-o-subq" placeholder="Filter subdomains..." aria-label="Filter subdomains" autocomplete="off" value="' + esc(subFilter) + '"></label>' +
+    const items = s.hosts || s.subdomains;
+    const noun = page === IP ? "domains" : "subdomains";
+    return '<div class="cs-o-subbar"><label class="cs-o-search cs-o-small">' + searchIcon + '<input id="cs-o-subq" placeholder="Filter ' + noun + '..." aria-label="Filter ' + noun + '" autocomplete="off" value="' + esc(subFilter) + '"></label>' +
       '<span class="cs-o-muted">' + Number(s.total) + (s.partial ? "+" : "") + " found via " + esc(s.source) + "</span></div>" +
-      '<div class="cs-o-scroll cs-o-tall"><table><thead><tr><th>Subdomain</th><th class="cs-o-date">Latest certificate</th></tr></thead><tbody id="cs-o-subrows">' + subRows(s) + "</tbody></table></div>";
+      '<div class="cs-o-scroll cs-o-tall"><table><thead><tr><th>' + (page === IP ? "Domain" : "Subdomain") + "</th>" +
+      (hasDates(items) ? '<th class="cs-o-date">' + (page === IP ? "Last seen" : "Latest certificate") + "</th>" : "") +
+      '</tr></thead><tbody id="cs-o-subrows">' + subRows(items) + "</tbody></table></div>";
+  }
+
+  // ---------- IP cards ----------
+  const PORTS = { 21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 110: "POP3", 123: "NTP", 143: "IMAP", 161: "SNMP", 389: "LDAP", 443: "HTTPS", 445: "SMB", 465: "SMTPS", 587: "SMTP", 993: "IMAPS", 995: "POP3S", 1433: "MSSQL", 1723: "PPTP", 3306: "MySQL", 3389: "RDP", 5432: "PostgreSQL", 5900: "VNC", 6379: "Redis", 8080: "HTTP", 8443: "HTTPS", 9200: "Elasticsearch", 27017: "MongoDB" };
+  const RISKY_PORTS = [21, 23, 445, 1433, 3306, 3389, 5432, 5900, 6379, 9200, 27017];
+  const RISKY_TAGS = ["compromised", "malware", "c2", "doublepulsar", "tor", "proxy", "scanner"];
+  function present(pairs) {
+    return pairs.filter(function (p) { return p[1] !== null; });
+  }
+  function opt(label, value) {
+    return [label, value ? esc(value) : null];
+  }
+  function abuseBody(a) {
+    const tone = a.score >= 75 ? "malicious" : a.score >= 25 ? "suspicious" : "harmless";
+    const flags = (a.tor ? chip("Tor exit node", "warn") : "") + (a.whitelisted ? chip("Allowlisted by AbuseIPDB", "good") : "");
+    const rows = a.reports.length ? '<div class="cs-o-scroll"><table><thead><tr><th class="cs-o-date">Reported</th><th>Category</th><th>Comment</th></tr></thead><tbody>' + a.reports.map(function (r) {
+      const cats = r.categories.join(", ");
+      return "<tr><td>" + dash(fmtDate(r.date)) + '</td><td title="' + esc(cats) + '">' + dash(cats) + '</td><td title="' + esc(r.comment) + '">' + dash(r.comment) + "</td></tr>";
+    }).join("") + "</tbody></table></div>" : "";
+    return '<div class="cs-o-bar"><i class="cs-o-bar-' + tone + '" style="width:' + Math.max(2, Number(a.score)) + '%"></i></div>' +
+      '<div class="cs-o-legend"><span>' + Number(a.score) + "% confidence of abuse</span></div>" +
+      (flags ? '<div class="cs-o-chips cs-o-gap">' + flags + "</div>" : "") + facts(present([
+        ["Reports (90 days)", esc(count(a.total))],
+        ["Distinct reporters", esc(count(a.reporters))],
+        ["Last reported", dash(fmtDate(a.lastReported))],
+        ["Usage type", dash(a.usage)],
+        ["Top categories", a.categories.length ? chips(a.categories.map(function (c) { return c.name + " (" + count(c.count) + ")"; })) : null],
+      ])) + rows;
+  }
+  function networkBody(n) {
+    const coords = n.latitude !== null && n.longitude !== null ? n.latitude.toFixed(3) + ", " + n.longitude.toFixed(3) : "";
+    return facts(present([
+      ["Country", dash(n.country)],
+      ["City / region", dash([n.city, n.region !== n.city ? n.region : ""].filter(Boolean).join(", "))],
+      ["ISP", dash(n.isp)],
+      ["ASN", n.asn ? ext("https://bgp.he.net/" + encodeURIComponent(n.asn), n.asn) : dash("")],
+      opt("Organization", n.organization !== n.isp ? n.organization : ""),
+      ["Owner domain", n.ownerDomain ? domainLink(n.ownerDomain) : null],
+      opt("Network type", n.usage),
+      opt("Time zone", n.timezone),
+      ["Reverse DNS", links(n.reverseDns, domainLink)],
+      ["Approximate coordinates", coords ? ext("https://www.openstreetmap.org/?mlat=" + Number(n.latitude) + "&mlon=" + Number(n.longitude) + "#map=10/" + Number(n.latitude) + "/" + Number(n.longitude), coords) : dash("")],
+      ["Source", dash(n.source)],
+    ]));
+  }
+  function ipRegBody(r) {
+    return facts(present([
+      ["Network name", dash(r.name || r.handle)],
+      opt("Organization", r.organization),
+      opt("Description", r.description),
+      ["Address range", dash(r.range)],
+      ["CIDR", r.cidrs.length ? chips(r.cidrs) : null],
+      opt("Allocation type", r.type),
+      opt("Registered country", r.country),
+      ["Abuse contact", dash(r.abuseEmail)],
+      ["Registry", dash(r.registry)],
+      ["Created", dash(fmtDate(r.created))],
+      ["Updated", dash(fmtDate(r.updated))],
+    ]));
+  }
+  function shodanBody(s) {
+    const group = function (label, inner) { return '<div class="cs-o-group"><h4>' + esc(label) + "</h4>" + inner + "</div>"; };
+    const wrap = function (items) { return '<span class="cs-o-chips">' + items.join("") + "</span>"; };
+    let out = group("Open ports", s.ports.length ? wrap(s.ports.map(function (p) {
+      return chip(PORTS[p] ? p + " " + PORTS[p] : String(p), RISKY_PORTS.indexOf(p) !== -1 ? "warn" : "");
+    })) : dash(""));
+    if (s.tags.length) out += group("Tags", wrap(s.tags.map(function (t) { return chip(t, RISKY_TAGS.indexOf(t) !== -1 ? "warn" : ""); })));
+    if (s.software.length) out += group("Software", chips(s.software));
+    if (s.hostnames.length) out += group("Hostnames", wrap(s.hostnames.map(function (h) { return linkTo(DOMAIN, h, "cs-o-chip"); })));
+    if (s.vulns.length) {
+      out += group("Possible vulnerabilities (" + count(s.vulnTotal) + ")", '<p class="cs-o-muted cs-o-note">Inferred by Shodan, often from the software version only.</p><div class="cs-o-scroll">' +
+        wrap(s.vulns.map(function (v) { return '<a class="cs-o-chip cs-o-warn" href="https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(v) + '" target="_blank" rel="noopener noreferrer">' + esc(v) + "</a>"; })) + "</div>");
+    }
+    return out;
+  }
+  function externalLinks(name) {
+    const enc = encodeURIComponent(name);
+    if (page !== IP) {
+      return ext("https://www.virustotal.com/gui/domain/" + enc, "VirusTotal") + ext("https://otx.alienvault.com/indicator/domain/" + enc, "OTX") +
+        ext("https://urlscan.io/domain/" + enc, "urlscan.io") + ext("https://crt.sh/?q=" + enc, "crt.sh") + ext("https://web.archive.org/web/*/" + enc, "Wayback Machine");
+    }
+    const raw = enc.replace(/%3A/g, ":");
+    return ext("https://www.abuseipdb.com/check/" + raw, "AbuseIPDB") + ext("https://www.virustotal.com/gui/ip-address/" + raw, "VirusTotal") +
+      ext("https://www.shodan.io/host/" + raw, "Shodan") + (name.indexOf(":") === -1 ? ext("https://viz.greynoise.io/ip/" + raw, "GreyNoise") : "") +
+      ext("https://otx.alienvault.com/indicator/ip/" + raw, "OTX") + ext("https://urlscan.io/ip/" + raw, "urlscan.io");
+  }
+  function cards() {
+    if (page === IP) {
+      return card("abuseipdb", "Abuse reports (AbuseIPDB)", abuseBody) +
+        card("virustotal", "Reputation (VirusTotal)", vtBody) +
+        card("network", "Location and network", networkBody) +
+        card("registration", "Registration (WHOIS)", ipRegBody) +
+        card("shodan", "Exposed services (Shodan)", shodanBody) +
+        card("otx", "Threat reports (AlienVault OTX)", otxBody) +
+        card("hosts", "Hosted domains", subBody) +
+        card("opencti", "In OpenCTI", ctiBody);
+    }
+    return card("virustotal", "Reputation (VirusTotal)", vtBody) +
+      card("registration", "Registration (WHOIS)", regBody) +
+      card("dns", "DNS records", dnsBody) +
+      card("otx", "Threat reports (AlienVault OTX)", otxBody) +
+      card("subdomains", "Subdomains", subBody) +
+      card("opencti", "In OpenCTI", ctiBody);
   }
   function ctiBody(c) {
     return '<div class="cs-o-scroll"><table><thead><tr><th class="cs-o-date">Type</th><th>Name</th><th>Details</th></tr></thead><tbody>' + c.rows.map(function (r) {
@@ -370,10 +546,10 @@
   }
   function emptyState() {
     const list = recent();
-    return '<div class="cs-o-empty"><h2>Look up a domain</h2><p>Enter a domain or paste a URL to see its reputation, registration, DNS records, subdomains and related OpenCTI records.</p>' +
-      '<p class="cs-o-muted">Lookups are sent to VirusTotal, AlienVault OTX, public DNS resolvers, the domain registry and certificate transparency logs. The domain itself is not contacted.</p>' +
+    return '<div class="cs-o-empty"><h2>' + esc(page.heading) + "</h2><p>" + esc(page.intro) + "</p>" +
+      '<p class="cs-o-muted">' + esc(page.notice) + "</p>" +
       (list.length ? '<div class="cs-o-recent"><div><strong>Recent lookups</strong> <button type="button" class="cs-o-linkbtn" id="cs-o-clear">Clear</button></div><div class="cs-o-chips">' +
-        list.map(function (n) { return '<a class="cs-o-chip" href="' + PAGES[0].path + "?q=" + encodeURIComponent(n) + '" data-lookup="' + esc(n) + '">' + esc(n) + "</a>"; }).join("") + "</div></div>" : "") + "</div>";
+        list.map(function (n) { return linkTo(page, n, "cs-o-chip"); }).join("") + "</div></div>" : "") + "</div>";
   }
   function render() {
     const out = $("#cs-o-out");
@@ -394,19 +570,12 @@
       if (sc && sc.scrollTop) scrolls[c.dataset.section] = sc.scrollTop;
     });
     const name = domain || requested;
-    const enc = encodeURIComponent(name);
-    const links = domain ? '<div class="cs-o-links">' + ext("https://www.virustotal.com/gui/domain/" + enc, "VirusTotal") + ext("https://otx.alienvault.com/indicator/domain/" + enc, "OTX") +
-      ext("https://urlscan.io/domain/" + enc, "urlscan.io") + ext("https://crt.sh/?q=" + enc, "crt.sh") + ext("https://web.archive.org/web/*/" + enc, "Wayback Machine") + "</div>" : "";
+    const links = domain ? '<div class="cs-o-links">' + externalLinks(name) + "</div>" : "";
     const fetched = Object.keys(results).map(function (k) { return results[k].fetchedAt; }).filter(Boolean).sort()[0];
     out.innerHTML = '<div class="cs-o-head"><div><h2>' + esc(name) + '</h2><span class="cs-o-muted">' +
       (busy ? "Looking up…" : fetched ? "Checked " + esc(new Date(fetched).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "") +
       "</span></div>" + links + "</div>" + summary() + '<div class="cs-o-grid">' +
-      card("virustotal", "Reputation (VirusTotal)", vtBody) +
-      card("registration", "Registration (WHOIS)", regBody) +
-      card("dns", "DNS records", dnsBody) +
-      card("otx", "Threat reports (AlienVault OTX)", otxBody) +
-      card("subdomains", "Subdomains", subBody) +
-      card("opencti", "In OpenCTI", ctiBody) + "</div>";
+      cards() + "</div>";
     Object.keys(scrolls).forEach(function (k) {
       const sc = out.querySelector('[data-section="' + k + '"] .cs-o-scroll');
       if (sc) sc.scrollTop = scrolls[k];
@@ -414,10 +583,10 @@
     if (keepFocus && $("#cs-o-subq")) { $("#cs-o-subq").focus(); $("#cs-o-subq").setSelectionRange(caret, caret); }
   }
   function exportJson() {
-    const blob = new Blob([JSON.stringify({ domain: domain, exportedAt: new Date().toISOString(), results: results }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(Object.assign({ [page.id]: domain }, { exportedAt: new Date().toISOString(), results: results }), null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "osint-" + domain + ".json";
+    a.download = "osint-" + domain.replace(/:/g, "-") + ".json";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -434,9 +603,9 @@
     panel = document.createElement("section");
     panel.id = "cs-osint-panel";
     panel.innerHTML =
-      '<nav aria-label="Breadcrumb" class="cs-o-crumb"><span>OSINT</span><span>/</span><strong>' + esc(PAGES[0].title) + "</strong></nav>" +
+      '<nav aria-label="Breadcrumb" class="cs-o-crumb"><span>OSINT</span><span>/</span><strong>' + esc(page.title) + "</strong></nav>" +
       '<form class="cs-o-toolbar" id="cs-o-form" novalidate>' +
-      '<label class="cs-o-search">' + searchIcon + '<input id="cs-o-q" placeholder="Enter a domain, e.g. example.com" aria-label="Domain" autocomplete="off" spellcheck="false" maxlength="2000"></label>' +
+      '<label class="cs-o-search">' + searchIcon + '<input id="cs-o-q" placeholder="' + esc(page.placeholder) + '" aria-label="' + esc(page.label) + '" autocomplete="off" spellcheck="false" maxlength="2000"></label>' +
       '<button type="submit" class="cs-o-primary">Look up</button>' +
       '<button type="button" class="cs-o-iconbtn" id="cs-o-refresh" aria-label="Refresh" title="Refresh" hidden>' + refreshIcon + "</button>" +
       '<button type="button" class="cs-o-iconbtn" id="cs-o-export" aria-label="Export JSON" title="Export JSON" hidden>' + downloadIcon + "</button>" +
@@ -447,7 +616,11 @@
       const value = $("#cs-o-q").value.trim();
       if (!value) { $("#cs-o-q").focus(); return; }
       $("#cs-o-q").blur();
-      go(value);
+      // An address typed on the domain page, or a domain typed on the IP page, opens the matching page.
+      let target = page;
+      if (page === DOMAIN && looksLikeIp(value)) target = IP;
+      else if (page === IP && !looksLikeIp(value) && /[a-z]{2,}[\])}]?\.?([:/?#]|$)/i.test(value) && value.indexOf(".") !== -1) target = DOMAIN;
+      go(value, target);
     });
     $("#cs-o-refresh").addEventListener("click", function () { run(domain || requested, true); });
     $("#cs-o-export").addEventListener("click", exportJson);
@@ -455,7 +628,7 @@
     out.addEventListener("click", function (ev) {
       const t = ev.target;
       const link = t.closest("[data-lookup]");
-      if (link && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); out.scrollTop = 0; go(link.dataset.lookup); return; }
+      if (link && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); out.scrollTop = 0; go(link.dataset.lookup, link.dataset.page === "ip" ? IP : DOMAIN); return; }
       const again = t.closest("[data-retry]");
       if (again) { retry(again.dataset.retry); return; }
       const tab = t.closest("[data-dns]");
@@ -465,8 +638,8 @@
     out.addEventListener("input", function (ev) {
       if (ev.target.id !== "cs-o-subq") return;
       subFilter = ev.target.value;
-      const s = data("subdomains");
-      if (s) $("#cs-o-subrows").innerHTML = subRows(s);
+      const items = hostList();
+      if (items) $("#cs-o-subrows").innerHTML = subRows(items);
     });
     requested = null;
     return panel;
@@ -498,13 +671,13 @@
           if (ev.ctrlKey || ev.metaKey) return;
           ev.preventDefault();
           menuOpen = true;
-          if (path() !== p.path || urlQuery()) go("");
+          if (path() !== p.path || urlQuery()) go("", p);
         });
         group.querySelector("#cs-osint-sub").appendChild(a);
       });
       group.querySelector("#cs-osint-link").addEventListener("click", function () {
         if (pageFor(path())) menuOpen = !menuOpen;
-        else { menuOpen = true; go(""); }
+        else { menuOpen = true; go("", DOMAIN); }
         sync();
       });
     }
@@ -536,6 +709,12 @@
     document.documentElement.classList.toggle("cs-osint-route", !!current);
     if (main) main.classList.toggle("cs-osint-open", !!current);
     if (current && main) {
+      if (current !== page) {
+        const old = document.getElementById("cs-osint-panel");
+        if (old) old.remove();
+        reset();
+        page = current;
+      }
       ensurePanel(main);
       const title = current.title + " | OSINT | OpenCTI";
       if (document.title !== title) document.title = title;

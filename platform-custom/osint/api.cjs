@@ -3,12 +3,19 @@
 
 const http = require("node:http");
 const crypto = require("node:crypto");
-const { SECTIONS, LookupError, normalizeDomain } = require("./domain.cjs");
+const domainLookup = require("./domain.cjs");
+const ipLookup = require("./ip.cjs");
+const { LookupError } = domainLookup;
+
+const ROUTES = {
+  domain: { field: "domain", sections: domainLookup.SECTIONS, normalize: domainLookup.normalizeDomain },
+  ip: { field: "ip", sections: ipLookup.SECTIONS, normalize: ipLookup.normalizeIp },
+};
 
 const PREFIX = "/cs-osint/api/";
 const CACHE_MS = Number(process.env.OSINT_CACHE_MINUTES || 60) * 60000;
-const CACHE_MAX = 500;
-const PER_MINUTE = Number(process.env.OSINT_REQUESTS_PER_MINUTE || 60);
+const CACHE_MAX = 800;
+const PER_MINUTE = Number(process.env.OSINT_REQUESTS_PER_MINUTE || 84);
 const FORWARD = ["cookie", "authorization", "user-agent", "x-forwarded-for", "x-forwarded-proto", "x-real-ip", "origin", "referer", "host", "opencti-draft-id"];
 
 const cache = new Map();
@@ -94,24 +101,24 @@ function readBody(req) {
   });
 }
 
-async function lookup(section, domain, refresh, user) {
-  const key = `${section}|${domain}`;
+async function lookup(route, section, value, refresh, user) {
+  const key = `${route.field}|${section}|${value}`;
   const hit = cache.get(key);
   // A forced refresh still reuses very recent results to protect API quotas.
   if (hit && Date.now() - hit.at < (refresh ? 60000 : CACHE_MS)) return { ...hit.value, cached: true };
   if (inflight.has(key)) return inflight.get(key);
   if (overLimit(user.id)) return { status: "error", message: "Too many lookups. Wait a minute and try again." };
   const job = (async () => {
-    let value;
+    let result;
     try {
-      value = await SECTIONS[section](domain);
+      result = await route.sections[section](value);
     } catch (err) {
-      if (!(err instanceof LookupError)) console.error(`[osint] ${section} lookup failed:`, err && err.message);
-      value = { status: "error", message: err instanceof LookupError ? err.message : "This lookup failed unexpectedly." };
+      if (!(err instanceof LookupError)) console.error(`[osint] ${route.field} ${section} lookup failed:`, err && err.message);
+      result = { status: "error", message: err instanceof LookupError ? err.message : "This lookup failed unexpectedly." };
     }
-    value = { ...value, domain, section, fetchedAt: new Date().toISOString() };
-    if (value.status === "ok" || value.status === "empty") remember(cache, key, { at: Date.now(), value }, CACHE_MAX);
-    return value;
+    result = { ...result, [route.field]: value, section, fetchedAt: new Date().toISOString() };
+    if (result.status === "ok" || result.status === "empty") remember(cache, key, { at: Date.now(), value: result }, CACHE_MAX);
+    return result;
   })().finally(() => inflight.delete(key));
   inflight.set(key, job);
   return job;
@@ -119,8 +126,9 @@ async function lookup(section, domain, refresh, user) {
 
 async function handle(req, res) {
   try {
-    const route = req.url.slice(PREFIX.length).split("?")[0];
-    if (route !== "domain") return send(res, 404, { error: "Not found." });
+    const name = req.url.slice(PREFIX.length).split("?")[0];
+    if (!Object.hasOwn(ROUTES, name)) return send(res, 404, { error: "Not found." });
+    const route = ROUTES[name];
     if (req.method !== "POST") return send(res, 405, { error: "Use POST." });
     // A custom header cannot be sent cross-site without a CORS preflight, which is never granted.
     if (req.headers["x-cs-osint"] !== "1" || !/^application\/json/i.test(req.headers["content-type"] || "")) return send(res, 403, { error: "Forbidden." });
@@ -129,9 +137,9 @@ async function handle(req, res) {
     if (!user) return send(res, 401, { error: "Your OpenCTI session has expired. Sign in again." });
     if (!user.allowed) return send(res, 403, { error: "Your account does not have access to knowledge." });
     const body = await readBody(req);
-    const domain = normalizeDomain(body.domain);
-    if (!Object.hasOwn(SECTIONS, String(body.section))) return send(res, 400, { error: "Unknown lookup section." });
-    return send(res, 200, await lookup(body.section, domain, body.refresh === true, user));
+    const value = route.normalize(body[route.field]);
+    if (!Object.hasOwn(route.sections, String(body.section))) return send(res, 400, { error: "Unknown lookup section." });
+    return send(res, 200, await lookup(route, body.section, value, body.refresh === true, user));
   } catch (err) {
     if (err instanceof LookupError) return send(res, 400, { error: err.message });
     console.error("[osint] request failed:", err && err.message);

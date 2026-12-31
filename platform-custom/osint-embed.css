@@ -71,6 +71,7 @@ main.cs-osint-open > :not(#cs-osint-panel) { display: none !important; }
 #cs-osint-panel .cs-o-stat { display: flex; flex-direction: column; }
 #cs-osint-panel .cs-o-stat span, #cs-osint-panel .cs-o-stat small { overflow: hidden; color: var(--o-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 #cs-osint-panel .cs-o-stat strong { font-size: 24px; font-weight: 600; line-height: 1.4; }
+#cs-osint-panel .cs-o-stat strong.cs-o-t-text { overflow: hidden; font-size: 20px; line-height: 33.6px; text-overflow: ellipsis; white-space: nowrap; }
 #cs-osint-panel .cs-o-t-good { color: #3fcf4a; }
 #cs-osint-panel .cs-o-t-warn { color: var(--o-warn); }
 #cs-osint-panel .cs-o-t-bad { color: #ff6b60; }
@@ -97,6 +98,10 @@ main.cs-osint-open > :not(#cs-osint-panel) { display: none !important; }
 #cs-osint-panel .cs-o-chip.cs-o-warn { border-color: rgba(255, 152, 0, 0.5); background: rgba(255, 152, 0, 0.15); }
 #cs-osint-panel .cs-o-chip.cs-o-bad { border-color: rgba(244, 67, 54, 0.5); background: rgba(244, 67, 54, 0.18); }
 #cs-osint-panel .cs-o-gap { margin-bottom: 12px; }
+#cs-osint-panel .cs-o-stack { display: flex; flex-direction: column; align-items: flex-start; }
+#cs-osint-panel .cs-o-group + .cs-o-group { margin-top: 12px; }
+#cs-osint-panel .cs-o-group h4 { margin: 0 0 4px; color: var(--o-muted); font-size: 12px; font-weight: 400; }
+#cs-osint-panel .cs-o-note { margin-bottom: 8px; font-size: 12px; }
 
 #cs-osint-panel .cs-o-bar { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
 #cs-osint-panel .cs-o-bar-malicious { background: var(--o-bad); }

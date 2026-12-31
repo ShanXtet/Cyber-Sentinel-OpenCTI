@@ -21,7 +21,7 @@ Hides **Settings → Filigran Experience** from the UI by patching the official
 - Removes the **Filigran Experience** left-nav item under Settings
 - Redirects Experience deep-links to **Settings → Parameters**
 - Adds the **Knowledge** menu with Sanctions, Data Breaches, and Leak Site Claims
-- Adds the **OSINT** menu with Domain Intelligence (see [`OSINT.md`](./OSINT.md))
+- Adds the **OSINT** menu with Domain Intelligence and IP Intelligence (see [`OSINT.md`](./OSINT.md))
 - Does **not** unlock Enterprise Edition features (license still required for EE)
 - Backend / connectors / data stay on the stock OpenCTI platform. The only
   backend addition is a small hook that serves `/cs-osint/api/` on the same port.
@@ -56,7 +56,7 @@ structure changed — update regexes in `platform-custom/patch_frontend.py`.
 |---|---|
 | `platform-custom/Dockerfile` | `FROM opencti/platform` + run patch |
 | `platform-custom/patch_frontend.py` | Remove Experience menu/routes |
-| `platform-custom/osint-embed.js`, `.css` | OSINT menu and Domain Intelligence page |
+| `platform-custom/osint-embed.js`, `.css` | OSINT menu and lookup pages |
 | `platform-custom/osint/*.cjs` | OSINT lookup API and build-time hook installer |
 | `docker-compose.yml` → `opencti` | `build:` + `image: cyber-sentinel/platform:custom` |
 

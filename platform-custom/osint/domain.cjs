@@ -50,7 +50,7 @@ async function readLimited(res) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function getJson(url, { headers = {}, timeout = 12000, name = "The source" } = {}) {
+async function getText(url, { headers = {}, timeout = 12000, name = "The source" } = {}) {
   let res;
   let text;
   try {
@@ -61,9 +61,14 @@ async function getJson(url, { headers = {}, timeout = 12000, name = "The source"
     throw new LookupError(err && err.name === "TimeoutError" ? `${name} did not answer in time.` : `${name} could not be reached.`);
   }
   if (res.status === 429) throw new LookupError(`${name} rate limit reached. Try again later.`);
+  return { status: res.status, text, url: res.url };
+}
+
+async function getJson(url, options) {
+  const { status, text, url: finalUrl } = await getText(url, options);
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = null; }
-  return { status: res.status, body };
+  return { status, body, url: finalUrl };
 }
 
 function iso(value) {
@@ -250,16 +255,19 @@ async function lookupRegistration(domain) {
 }
 
 // ---------- VirusTotal ----------
-function vtKey() {
-  const key = String(process.env.OSINT_VIRUSTOTAL_API_KEY || "").trim();
+function apiKey(name) {
+  const key = String(process.env[name] || "").trim();
   return /^(changeme|your|xxx|<.*>)/i.test(key) ? "" : key;
 }
+const vtKey = () => apiKey("OSINT_VIRUSTOTAL_API_KEY");
 
-async function lookupVirusTotal(domain) {
+const lookupVirusTotal = (domain) => vtLookup("domains", domain, "domain");
+
+async function vtLookup(collection, value, noun) {
   const key = vtKey();
   if (!key) return { status: "disabled", message: "VirusTotal is not configured. Set VIRUSTOTAL_API_KEY on the server." };
-  const { status, body } = await getJson(`https://www.virustotal.com/api/v3/domains/${encodeURIComponent(domain)}`, { headers: { "x-apikey": key }, name: "VirusTotal" });
-  if (status === 404) return { status: "empty", message: "VirusTotal has no record of this domain." };
+  const { status, body } = await getJson(`https://www.virustotal.com/api/v3/${collection}/${encodeURIComponent(value)}`, { headers: { "x-apikey": key }, name: "VirusTotal" });
+  if (status === 404) return { status: "empty", message: `VirusTotal has no record of this ${noun}.` };
   if (status === 401 || status === 403) throw new LookupError("VirusTotal rejected the API key.");
   if (status !== 200 || !body || !body.data) throw new LookupError(`VirusTotal returned an error (HTTP ${status}).`);
   const a = body.data.attributes || {};
@@ -271,6 +279,9 @@ async function lookupVirusTotal(domain) {
     .map((r) => ({ engine: clip(r.engine_name, 60), category: r.category, result: clip(r.result, 60) }))
     .sort((x, y) => x.category.localeCompare(y.category) || x.engine.localeCompare(y.engine));
   const ranks = Object.entries(a.popularity_ranks || {}).map(([source, r]) => ({ source: clip(source, 40), rank: r.rank })).sort((x, y) => x.rank - y.rank);
+  const extra = collection === "domains"
+    ? { registrar: clip(a.registrar, 200), created: iso(a.creation_date), expires: iso(a.expiration_date) }
+    : { asn: a.asn ? "AS" + clip(a.asn, 12) : "", owner: clip(a.as_owner, 200), network: clip(a.network, 60), country: clip(a.country, 10) };
   return {
     status: "ok",
     data: {
@@ -282,19 +293,19 @@ async function lookupVirusTotal(domain) {
       detections: detections.slice(0, 100),
       ranks: ranks.slice(0, 5),
       analyzed: iso(a.last_analysis_date),
-      registrar: clip(a.registrar, 200),
-      created: iso(a.creation_date),
-      expires: iso(a.expiration_date),
+      ...extra,
     },
   };
 }
 
 // ---------- AlienVault OTX ----------
-async function lookupOtx(domain) {
-  const key = String(process.env.OSINT_OTX_API_KEY || "").trim();
-  const headers = key && !/^(changeme|your)/i.test(key) ? { "X-OTX-API-KEY": key } : {};
-  const { status, body } = await getJson(`https://otx.alienvault.com/api/v1/indicators/domain/${encodeURIComponent(domain)}/general`, { headers, timeout: 15000, name: "AlienVault OTX" });
-  if (status === 404 || status === 400) return { status: "empty", message: "AlienVault OTX has no record of this domain." };
+const lookupOtx = (domain) => otxLookup("domain", domain, "domain");
+
+async function otxLookup(type, value, noun) {
+  const key = apiKey("OSINT_OTX_API_KEY");
+  const headers = key ? { "X-OTX-API-KEY": key } : {};
+  const { status, body } = await getJson(`https://otx.alienvault.com/api/v1/indicators/${type}/${encodeURIComponent(value).replace(/%3A/g, ":")}/general`, { headers, timeout: 15000, name: "AlienVault OTX" });
+  if (status === 404 || status === 400) return { status: "empty", message: `AlienVault OTX has no record of this ${noun}.` };
   if (status !== 200 || !body) throw new LookupError(`AlienVault OTX returned an error (HTTP ${status}).`);
   const info = body.pulse_info || {};
   const pulses = (info.pulses || []).map((p) => ({
@@ -304,9 +315,11 @@ async function lookupOtx(domain) {
     adversary: clip(p.adversary, 80),
     malware: uniq((p.malware_families || []).map((m) => clip(typeof m === "string" ? m : m.display_name, 60))).slice(0, 4),
   })).sort((x, y) => y.modified.localeCompare(x.modified));
-  const allowlisted = uniq((body.validation || []).map((v) => clip(v.name || v.message, 80)));
-  if (!info.count && !allowlisted.length) return { status: "empty", message: "AlienVault OTX has no threat reports for this domain." };
-  return { status: "ok", data: { count: info.count || 0, allowlisted, pulses: pulses.slice(0, 15) } };
+  const notes = uniq((body.validation || []).map((v) => clip(v.name || v.message, 80)));
+  if (!info.count && !notes.length) return { status: "empty", message: `AlienVault OTX has no threat reports for this ${noun}.` };
+  // For addresses, OTX also uses this list for neutral notes such as Tor exits and dynamic ranges.
+  const benign = (n) => type === "domain" || /whitelist|allowlist|known good|trusted|akamai|cloudflare|google|amazon|microsoft/i.test(n);
+  return { status: "ok", data: { count: info.count || 0, allowlisted: notes.filter(benign), notes: notes.filter((n) => !benign(n)), pulses: pulses.slice(0, 15) } };
 }
 
 // ---------- Subdomains (certificate transparency) ----------
@@ -346,4 +359,6 @@ async function lookupSubdomains(domain) {
 
 const SECTIONS = { dns: lookupDns, registration: lookupRegistration, virustotal: lookupVirusTotal, otx: lookupOtx, subdomains: lookupSubdomains };
 
-module.exports = { SECTIONS, LookupError, normalizeDomain, parseRdap, parseWhois, collectNames };
+const shared = { getJson, getText, iso, uniq, clip, dnsQuery, dnsValue, vcard, findEntity, apiKey, vtKey, vtLookup, otxLookup };
+
+module.exports = { SECTIONS, LookupError, normalizeDomain, parseRdap, parseWhois, collectNames, shared };
